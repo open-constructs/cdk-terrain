@@ -194,7 +194,8 @@ class TFExpression extends Intrinsic implements IResolvable {
   protected escapeString(str: string) {
     return str
       .replace(/\n/g, "\\n") // escape newlines
-      .replace(/\${/g, "$$${"); // escape ${ to $${
+      .replace(/\${/g, "$$${") // escape ${ to $${
+      .replace(/(?<!%)%\{/g, () => "%%{"); // escape %{ to %%{, leaving an already escaped %%{ alone
   }
 
   private resolveString(str: string, resolvedArg: any) {
@@ -269,7 +270,13 @@ class RawString extends TFExpression {
 
   public resolve(context: IResolveContext) {
     const qts = context.suppressBraces ? `"` : ``;
-    return `${qts}${this.escapeString(this.str).replace(/"/g, '\\"')}${qts}`;
+    // rawString is literal text by contract, so %{ is escaped even when it
+    // already reads %%{ (like ${ becomes $${ and $${ becomes $$${).
+    const escaped = this.str
+      .replace(/\n/g, "\\n")
+      .replace(/\${/g, "$$${")
+      .replace(/%\{/g, () => "%%{");
+    return `${qts}${escaped.replace(/"/g, '\\"')}${qts}`;
   }
 
   public toString() {
