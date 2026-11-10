@@ -1,6 +1,7 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
 import { IResolvable, IResolveContext } from "./tokens/resolvable";
+import { ForeignTokenResolvers } from "./tokens/private/foreign-token-resolvers";
 import { Intrinsic } from "./tokens/private/intrinsic";
 import { Tokenization, Token } from "./tokens/token";
 import { App } from "./app";
@@ -19,6 +20,9 @@ const TERRAFORM_IDENTIFIER_REGEX = /^[_a-zA-Z][_a-zA-Z0-9]*$/;
  */
 class TFExpression extends Intrinsic implements IResolvable {
   protected resolveExpressionPart(context: IResolveContext, arg: any): string {
+    // Quoting is decided from the ORIGINAL arg, so a foreign token has to be
+    // translated into cdktn tokens before it is inspected.
+    arg = ForeignTokenResolvers.translate(arg, context);
     const resolvedArg = context.resolve(arg);
     if (Tokenization.isResolvable(arg)) {
       // A resolvable arg (e.g. `cdktn.Token.nullValue()`, an IResolvable
@@ -106,6 +110,8 @@ class TFExpression extends Intrinsic implements IResolvable {
   }
 
   protected resolveArg(context: IResolveContext, arg: any): string {
+    // see resolveExpressionPart
+    arg = ForeignTokenResolvers.translate(arg, context);
     const resolvedArg = context.resolve(arg);
 
     if (typeof arg === "string") {

@@ -19,6 +19,7 @@ import {
   containsMapToken,
 } from "./encoding";
 import { TokenMap } from "./token-map";
+import { ForeignTokenResolvers } from "./foreign-token-resolvers";
 import { Token } from "../token";
 import {
   cannotResolveFunction,
@@ -147,6 +148,14 @@ export function resolve(obj: any, options: IResolveOptions): any {
 
     let str: string = obj;
 
+    // a string holding foreign markers is translated before cdktn tokenizes it
+    if (ForeignTokenResolvers.hasAny()) {
+      const foreign = ForeignTokenResolvers.translate(str, makeContext()[0]);
+      if (foreign !== str) {
+        return makeContext()[0].resolve(foreign);
+      }
+    }
+
     const context = makeContext()[0];
     const tokenStr = TokenString.forString(
       str,
@@ -202,6 +211,16 @@ export function resolve(obj: any, options: IResolveOptions): any {
 
     if (containsNumberListTokenElement(obj)) {
       return options.resolver.resolveNumberList(obj, makeContext()[0]);
+    }
+
+    if (ForeignTokenResolvers.hasAny()) {
+      const foreignList = ForeignTokenResolvers.translate(
+        obj,
+        makeContext()[0],
+      );
+      if (foreignList !== obj) {
+        return makeContext()[0].resolve(foreignList);
+      }
     }
 
     const arr = obj
@@ -308,7 +327,8 @@ function isConstruct(x: any): boolean {
 function resolveNumberToken(x: number, context: IResolveContext): any {
   const token = TokenMap.instance().lookupNumberToken(x);
   if (token === undefined) {
-    return x;
+    const foreign = ForeignTokenResolvers.translate(x, context);
+    return foreign !== x ? context.resolve(foreign) : x;
   }
   return context.resolve(token);
 }
