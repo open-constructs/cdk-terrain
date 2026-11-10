@@ -15,6 +15,50 @@ import {
 const TERRAFORM_IDENTIFIER_REGEX = /^[_a-zA-Z][_a-zA-Z0-9]*$/;
 
 /**
+ * Quotes a resolved string that mixes literal text and `${...}`
+ * interpolations as a Terraform quoted template. Only the literal parts are
+ * JSON-escaped; interpolated expressions stay verbatim (their inner quotes
+ * must not be escaped), as TFExpression.resolveString does.
+ * @param resolved The resolved string, with any interpolations rendered as `${...}`
+ * @returns The string as a Terraform quoted template, quotes included
+ */
+function quoteTemplate(resolved: string): string {
+  // The literal text holds no bare ${ (each one starts an interpolation) but
+  // may hold an already escaped $${, so only %{ is escaped here.
+  const literal = (text: string) =>
+    quotedStringKeyFragment(text, true).replace(/(?<!%)%\{/g, () => "%%{");
+  let out = "";
+  let text = "";
+  let i = 0;
+  while (i < resolved.length) {
+    if (resolved.startsWith("$${", i)) {
+      // already escaped literal ${
+      text += "$${";
+      i += 3;
+    } else if (resolved.startsWith("${", i)) {
+      let depth = 0;
+      let j = i + 1;
+      for (; j < resolved.length; j++) {
+        const c = resolved[j];
+        if (c === '"') {
+          // skip a quoted string inside the expression
+          for (j++; j < resolved.length && resolved[j] !== '"'; j++) {
+            if (resolved[j] === "\\") j++;
+          }
+        } else if (c === "{") depth++;
+        else if (c === "}" && --depth === 0) break;
+      }
+      out += literal(text) + resolved.slice(i, j + 1);
+      text = "";
+      i = j + 1;
+    } else {
+      text += resolved[i++];
+    }
+  }
+  return `"${out}${literal(text)}"`;
+}
+
+/**
  * Base class for Terraform expression tokens, with helpers that render resolved arguments as Terraform syntax.
  */
 class TFExpression extends Intrinsic implements IResolvable {
@@ -409,6 +453,72 @@ class PropertyAccess extends TFExpression {
  */
 export function propertyAccess(target: Expression, args: Expression[]) {
   return new PropertyAccess(target, args) as IResolvable;
+}
+
+/**
+ * Index access on an instance-expanded (`for_each`/`count`) address, always
+ * rendered in bracket form: `res["key"]`, `res[0]` or `res[<expression>]`.
+ * PropertyAccess renders identifier-like strings and plain numbers as
+ * `.key`/`.0`, which Terraform rejects for a `for_each` resource.
+ */
+class IndexAccess extends TFExpression {
+  constructor(
+    private target: Expression,
+    private key: Expression,
+  ) {
+    super({ target, key });
+  }
+
+  private keyFromResolved(context: IResolveContext, resolved: any): string {
+    if (typeof resolved !== "string") {
+      return this.resolveArg(context, this.key);
+    }
+    // exactly one interpolation: use its expression unquoted
+    const whole = /^\$\{([^]*)\}$/.exec(resolved);
+    if (whole && !whole[1].includes("${")) {
+      return whole[1];
+    }
+    // literal, possibly with interpolations: a quoted template
+    return quoteTemplate(resolved);
+  }
+
+  public resolve(context: IResolveContext): string {
+    const suppressBraces = context.suppressBraces;
+    context.suppressBraces = true;
+
+    const targetExpr =
+      Construct.isConstruct(this.target) && "fqn" in this.target
+        ? this.target.fqn
+        : this.resolveArg(context, this.target);
+    // A literal key is serialized as a quoted-string literal (quotes and
+    // template sequences escaped); anything unresolved goes through resolveArg.
+    let key: string;
+    if (typeof this.key === "string" && !Token.isUnresolved(this.key)) {
+      key = quotedStringKey(this.key);
+    } else if (typeof this.key === "string") {
+      // A string token may resolve to an expression (`${var.k}`) or to a
+      // plain literal (a Lazy producing "k"); a literal must be quoted.
+      context.suppressBraces = false;
+      const resolved = context.resolve(this.key);
+      context.suppressBraces = true;
+      key = this.keyFromResolved(context, resolved);
+    } else {
+      key = this.resolveArg(context, this.key);
+    }
+    const expr = `${targetExpr}[${key}]`;
+
+    return suppressBraces ? expr : `\${${expr}}`;
+  }
+}
+
+/**
+ * Creates an index access expression like `aws_x.y["key"]` or `aws_x.y[0]`
+ * @param target The instance-expanded address to index
+ * @param key The instance key: a string, a number or an expression
+ * @returns A resolvable that renders the index access
+ */
+export function indexAccess(target: Expression, key: Expression) {
+  return new IndexAccess(target, key) as IResolvable;
 }
 
 /**
