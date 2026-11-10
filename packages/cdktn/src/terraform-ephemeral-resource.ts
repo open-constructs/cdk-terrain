@@ -260,10 +260,12 @@ export class TerraformEphemeralResource
 
   public interpolationForAttribute(terraformAttribute: string) {
     return ref(
-      `ephemeral.${this.terraformResourceType}.${this.friendlyUniqueId}${
-        this.forEach ? ".*" : ""
-      }.${terraformAttribute}`,
+      () =>
+        `ephemeral.${this.terraformResourceType}.${this.friendlyUniqueId}${
+          this.forEach ? ".*" : ""
+        }.${terraformAttribute}`,
       this.cdktfStack,
+      this,
     );
   }
 }
