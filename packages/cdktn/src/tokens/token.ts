@@ -7,7 +7,12 @@ import { unresolved } from "./private/encoding";
 import { Intrinsic } from "./private/intrinsic";
 import { resolve } from "./private/resolve";
 import { TokenMap } from "./private/token-map";
-import { IResolvable, ITokenResolver } from "./resolvable";
+import {
+  IForeignTokenResolver,
+  IResolvable,
+  ITokenResolver,
+} from "./resolvable";
+import { ForeignTokenResolvers } from "./private/foreign-token-resolvers";
 import { TokenizedStringFragments } from "./string-fragments";
 
 /**
@@ -250,6 +255,31 @@ export class Tokenization {
    */
   public static reverseNumberList(l: number[]): IResolvable | undefined {
     return TokenMap.instance().lookupNumberList(l);
+  }
+
+  /**
+   * Registers a resolver for tokens created by another token system.
+   *
+   * The registry is process-global. With no resolver registered, resolution
+   * is unchanged. Registering the same resolver twice has no effect.
+   *
+   * @experimental
+   */
+  public static registerForeignTokenResolver(
+    resolver: IForeignTokenResolver,
+  ): void {
+    ForeignTokenResolvers.register(resolver);
+  }
+
+  /**
+   * Removes a resolver registered with `registerForeignTokenResolver`.
+   *
+   * @experimental
+   */
+  public static unregisterForeignTokenResolver(
+    resolver: IForeignTokenResolver,
+  ): void {
+    ForeignTokenResolvers.unregister(resolver);
   }
 
   /**
