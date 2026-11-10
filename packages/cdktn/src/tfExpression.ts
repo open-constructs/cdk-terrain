@@ -261,7 +261,9 @@ class TFExpression extends Intrinsic implements IResolvable {
 }
 
 /**
- * Expression that renders a literal string with newlines, `${` sequences and double quotes escaped.
+ * Expression that renders a string as literal text: `${` and `%{` are escaped
+ * so Terraform does not read them as a template, and inside an expression the
+ * text is also escaped as an HCL quoted string literal.
  */
 class RawString extends TFExpression {
   constructor(private readonly str: string) {
@@ -269,18 +271,19 @@ class RawString extends TFExpression {
   }
 
   public resolve(context: IResolveContext) {
-    const qts = context.suppressBraces ? `"` : ``;
     // rawString is literal text by contract, so %{ is escaped even when it
     // already reads %%{ (like ${ becomes $${ and $${ becomes $$${).
-    const escaped = this.str
-      .replace(/\n/g, "\\n")
-      .replace(/\${/g, "$$${")
-      .replace(/%\{/g, () => "%%{");
-    return `${qts}${escaped.replace(/"/g, '\\"')}${qts}`;
-  }
-
-  public toString() {
-    return this.str;
+    const template = (s: string) =>
+      s.replace(/\$\{/g, () => "$${").replace(/%\{/g, () => "%%{");
+    // Outside an expression the value is a JSON string, which Terraform reads
+    // as a template: the JSON serializer handles quotes and control characters.
+    if (!context.suppressBraces) {
+      return template(this.str);
+    }
+    // Inside an expression it is an HCL quoted string literal: the same
+    // escaping as a quoted object key (quotes, backslashes, control characters,
+    // and ${ and %{ unconditionally).
+    return quotedStringKey(this.str);
   }
 }
 
