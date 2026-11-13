@@ -119,13 +119,17 @@ function deduplicateAttributesWithSameName(
   });
 }
 
+type DedupMode = "full" | "compat";
+
 // Gated while the naming strategy is settled; unset means unchanged output.
-function readDedupMode(): "full" | undefined {
+// "full" merges duplicates outright and renames types; "compat" shares only
+// their machinery, keeping every interface name.
+function readDedupMode(): DedupMode | undefined {
   const mode = process.env.CDKTN_STRUCT_DEDUP_MODE;
   if (!mode) return undefined;
-  if (mode !== "full") {
+  if (mode !== "full" && mode !== "compat") {
     throw new Error(
-      `Unknown CDKTN_STRUCT_DEDUP_MODE "${mode}" (expected "full")`,
+      `Unknown CDKTN_STRUCT_DEDUP_MODE "${mode}" (expected "full" or "compat")`,
     );
   }
   return mode;
@@ -138,7 +142,7 @@ class Parser {
     private classNames: string[],
     private usedBaseNames: Map<string, string>,
     private targetVersions?: TerraformTargetVersions,
-    private dedupMode?: "full",
+    private dedupMode?: DedupMode,
   ) {}
 
   private uniqueClassName(className: string): string {
@@ -297,8 +301,13 @@ class Parser {
     );
 
     if (this.dedupMode) {
-      const removedStructs = deduplicateStructs(attributes);
-      this.structs = this.structs.filter((s) => !removedStructs.has(s));
+      const compatible = this.dedupMode === "compat";
+      const removedStructs = deduplicateStructs(attributes, compatible);
+      if (compatible) {
+        removedStructs.forEach((st) => (st.interfaceOnly = true));
+      } else {
+        this.structs = this.structs.filter((st) => !removedStructs.has(st));
+      }
     }
 
     attributes = deduplicateAttributesWithSameName(attributes);
