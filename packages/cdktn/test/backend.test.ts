@@ -334,3 +334,54 @@ test("s3 backend (useLockfile: true)", () => {
 
   expect(Testing.synth(stack)).toMatchSnapshot();
 });
+
+describe("s3 backend deprecated top-level assume-role options", () => {
+  // Terraform 1.10+ rejects role_arn and its siblings at the top level of the
+  // s3 backend; they must render inside the nested assume_role block.
+  test("render inside the assume_role block", () => {
+    const app = Testing.app();
+    const stack = new TerraformStack(app, "test");
+    new b.S3Backend(stack, {
+      bucket: "mybucket",
+      key: "path/to/my/key",
+      roleArn: "arn:aws:iam::123456789012:role/state",
+      assumeRolePolicy: "policy json",
+      assumeRolePolicyArns: ["arn:aws:iam::aws:policy/ReadOnlyAccess"],
+      assumeRoleTags: { CostCenter: "abc" },
+      assumeRoleTransitiveTagKeys: ["CostCenter"],
+      externalId: "external-id",
+      sessionName: "session",
+    });
+
+    expect(JSON.parse(Testing.synth(stack)).terraform.backend.s3).toEqual({
+      bucket: "mybucket",
+      key: "path/to/my/key",
+      assume_role: {
+        role_arn: "arn:aws:iam::123456789012:role/state",
+        policy: "policy json",
+        policy_arns: ["arn:aws:iam::aws:policy/ReadOnlyAccess"],
+        tags: { CostCenter: "abc" },
+        transitive_tag_keys: ["CostCenter"],
+        external_id: "external-id",
+        session_name: "session",
+      },
+    });
+  });
+
+  test("cannot be combined with assumeRole", () => {
+    const app = Testing.app();
+    const stack = new TerraformStack(app, "test");
+    expect(
+      () =>
+        new b.S3Backend(stack, {
+          bucket: "mybucket",
+          key: "path/to/my/key",
+          roleArn: "arn:aws:iam::123456789012:role/a",
+          sessionName: "session",
+          assumeRole: { roleArn: "arn:aws:iam::123456789012:role/b" },
+        }),
+    ).toThrow(
+      "S3 backend: assumeRole cannot be combined with the deprecated top-level option(s) roleArn, sessionName; move them into assumeRole.",
+    );
+  });
+});

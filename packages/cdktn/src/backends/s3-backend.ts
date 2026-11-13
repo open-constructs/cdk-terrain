@@ -13,11 +13,11 @@ import { ValidateFeatureTargetSupport } from "../validations";
  * Configures the stack to store its Terraform state in the `s3` backend.
  */
 export class S3Backend extends TerraformBackend {
-  constructor(
-    scope: Construct,
-    private readonly props: S3BackendConfig,
-  ) {
+  private readonly props: S3BackendConfig;
+
+  constructor(scope: Construct, props: S3BackendConfig) {
     super(scope, "backend", "s3");
+    this.props = nestDeprecatedAssumeRoleOptions(props);
 
     if (props.useLockfile) {
       this.node.addValidation(
@@ -58,8 +58,47 @@ export class DataTerraformRemoteStateS3 extends TerraformRemoteState {
     id: string,
     config: DataTerraformRemoteStateS3Config,
   ) {
-    super(scope, id, "s3", config);
+    super(scope, id, "s3", nestDeprecatedAssumeRoleOptions(config));
   }
+}
+
+const DEPRECATED_ASSUME_ROLE_OPTIONS = {
+  roleArn: "roleArn",
+  assumeRolePolicy: "policy",
+  assumeRolePolicyArns: "policyArns",
+  assumeRoleTags: "tags",
+  assumeRoleTransitiveTagKeys: "transitiveTagKeys",
+  externalId: "externalId",
+  sessionName: "sessionName",
+} as const;
+
+/**
+ * Moves the deprecated top-level assume-role options into `assumeRole`.
+ * Terraform 1.10 removed the top-level arguments; the nested assume_role
+ * block (Terraform 1.6+, OpenTofu) replaces them.
+ */
+function nestDeprecatedAssumeRoleOptions<T extends S3BackendConfig>(
+  config: T,
+): T {
+  const rest: { [key: string]: any } = { ...config };
+  const assumeRole: { [key: string]: any } = {};
+  const given: string[] = [];
+  for (const [flat, nested] of Object.entries(DEPRECATED_ASSUME_ROLE_OPTIONS)) {
+    if (rest[flat] !== undefined) {
+      assumeRole[nested] = rest[flat];
+      given.push(flat);
+    }
+    delete rest[flat];
+  }
+  if (given.length === 0) return config;
+  if (config.assumeRole !== undefined) {
+    throw new Error(
+      `S3 backend: assumeRole cannot be combined with the deprecated top-level option(s) ${given.join(
+        ", ",
+      )}; move them into assumeRole.`,
+    );
+  }
+  return { ...rest, assumeRole } as T;
 }
 
 /**

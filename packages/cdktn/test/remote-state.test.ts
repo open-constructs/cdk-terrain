@@ -258,6 +258,30 @@ describe("s3", () => {
     expect(Testing.synth(stack)).toMatchSnapshot();
   });
 
+  test("renders deprecated top-level assume-role options inside assume_role", () => {
+    const app = Testing.app();
+    const stack = new TerraformStack(app, "test");
+
+    new b.DataTerraformRemoteStateS3(stack, "remote", {
+      bucket: "mybucket",
+      key: "path/to/my/key",
+      roleArn: "arn:aws:iam::123456789012:role/state",
+      externalId: "external-id",
+    });
+
+    expect(
+      JSON.parse(Testing.synth(stack)).data.terraform_remote_state.remote
+        .config,
+    ).toEqual({
+      bucket: "mybucket",
+      key: "path/to/my/key",
+      assume_role: {
+        role_arn: "arn:aws:iam::123456789012:role/state",
+        external_id: "external-id",
+      },
+    });
+  });
+
   test("reference", () => {
     const app = Testing.app();
     const stack = new TerraformStack(app, "test");
