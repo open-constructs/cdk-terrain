@@ -85,11 +85,8 @@ export function spawnInteractive(
   });
 
   const exitCode = new Promise<number>((resolve, reject) => {
-    // Without a listener a failed spawn is an uncaught exception. Only a spawn
-    // failure rejects; a later error, e.g. a failed kill, leaves the exit code
-    // to "close". A missing pid is not enough to tell: on Windows cross-spawn
-    // runs an unresolvable command through cmd.exe, so it has a pid, and
-    // reports it as an ENOENT with syscall "spawn <file>".
+    // Only a spawn failure rejects (on Windows it can come with a pid); a later
+    // error, e.g. a failed kill, leaves the exit code to "close".
     p.on("error", (err: NodeJS.ErrnoException) => {
       if (p.pid === undefined || err.syscall?.startsWith("spawn")) reject(err);
       else logger.debug(`Process (file=${file}) error: ${err}`);
