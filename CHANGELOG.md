@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.3](https://github.com/open-constructs/cdk-terrain/compare/v0.25.2...v0.25.3) (2026-12-01)
+
+
+### Miscellaneous Chores
+
+* Upgrade dependencies for all ([#357](https://github.com/open-constructs/cdk-terrain/issues/357)) ([1209589](https://github.com/open-constructs/cdk-terrain/commit/1209589a85f282303b5b2e28eba9da5ff56b9ff4))
+
 ## [0.25.2](https://github.com/open-constructs/cdk-terrain/compare/v0.25.1...v0.25.2) (2026-11-25)
 
 
