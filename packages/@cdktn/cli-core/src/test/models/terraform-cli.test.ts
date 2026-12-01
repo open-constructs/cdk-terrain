@@ -16,6 +16,19 @@ function silentPty(exitCode: number): typeof spawnInteractive {
   });
 }
 
+// A pty whose program could not be started, the way spawnInteractive reports it.
+function unstartablePty(error: Error): typeof spawnInteractive {
+  return () => ({
+    actions: { write: jest.fn(), writeLine: jest.fn(), stop: jest.fn() },
+    exitCode: Promise.reject(error),
+  });
+}
+
+const spawnEnoent = Object.assign(new Error("spawn terraform ENOENT"), {
+  code: "ENOENT",
+  path: "terraform",
+});
+
 function makeCli(): TerraformCli {
   const stack: SynthesizedStack = {
     name: "test",
@@ -62,6 +75,32 @@ describe("terraform-cli", () => {
       await expect(makeCli().deploy({}, () => {})).rejects.toThrow(
         /exit code 3/,
       );
+    });
+  });
+
+  describe("a binary that cannot be started", () => {
+    // reportFailure recognizes the raw spawn error, so it must arrive unwrapped
+    it("rejects init with the spawn error", async () => {
+      jest
+        .mocked(spawnInteractive)
+        .mockImplementation(unstartablePty(spawnEnoent));
+
+      await expect(
+        makeCli().init({
+          needsUpgrade: false,
+          noColor: true,
+          migrateState: false,
+          needsLockfileUpdate: false,
+        }),
+      ).rejects.toBe(spawnEnoent);
+    });
+
+    it("rejects deploy with the spawn error", async () => {
+      jest
+        .mocked(spawnInteractive)
+        .mockImplementation(unstartablePty(spawnEnoent));
+
+      await expect(makeCli().deploy({}, () => {})).rejects.toBe(spawnEnoent);
     });
   });
 

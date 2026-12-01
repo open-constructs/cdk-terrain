@@ -450,6 +450,9 @@ export class TerraformCli implements Terraform {
       )}. Context: ${JSON.stringify(snapshot.context)}`,
     );
 
+    // rethrown as is, so the entrypoint can name the missing binary
+    if (snapshot.output?.spawnError) throw snapshot.output.spawnError;
+
     if (
       exitCode !== undefined &&
       exitCode !== 0 &&

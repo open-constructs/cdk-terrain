@@ -9,6 +9,7 @@ import {
   commandErrorType,
   flushTelemetry,
   sendTelemetry,
+  withMissingTerraformBinaryHint,
 } from "@cdktn/commons";
 
 type CliFailure = { message?: string | null; error?: unknown };
@@ -40,7 +41,9 @@ function describeError(e: unknown): { message: string; stack?: string } {
   };
 }
 
-async function reportFailure({ message, error }: CliFailure): Promise<number> {
+async function reportFailure(failure: CliFailure): Promise<number> {
+  const { message } = failure;
+  const error = withMissingTerraformBinaryHint(failure.error);
   try {
     if (message) console.log(message); // yargs validation text
 
