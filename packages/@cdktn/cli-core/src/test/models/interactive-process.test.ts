@@ -34,9 +34,8 @@ describe("spawnInteractive", () => {
   });
 });
 
-// A child that started (it has a pid) and then emits `error` before `close`.
 // On Windows cross-spawn runs an unresolvable command through cmd.exe and
-// turns its exit into exactly this: an ENOENT with syscall "spawn <file>".
+// turns its exit into an ENOENT with syscall "spawn <file>", after the pid.
 describe("spawnInteractive with a child that has a pid", () => {
   function withFakeChild(error: Error, closeCode: number) {
     let spawnInteractiveWithFake: typeof spawnInteractive = spawnInteractive;

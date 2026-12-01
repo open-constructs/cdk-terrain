@@ -68,8 +68,8 @@ export const Errors = {
 /**
  * Turns an ENOENT spawn failure of the selected Terraform-compatible binary
  * into a Usage error that says how to pick another binary. Any other error
- * comes back unchanged. Node reports a binary on PATH that cannot start and a
- * missing working directory with the same error, so those get the hint too
+ * comes back unchanged. Node reports a binary whose interpreter is missing and
+ * a missing working directory with the same error, so those get the hint too
  * (decision 2026-11-30-missing-binary-is-a-usage-error).
  */
 export function withMissingTerraformBinaryHint(error: unknown): unknown {

@@ -224,7 +224,6 @@ export function makeTerraformPtyService(spawn = spawnInteractive) {
 
           sendBack({ type: "EXITED", exitCode });
         },
-        // non-zero so the run fails even if the rejection reason is falsy
         (spawnError) => sendBack({ type: "EXITED", exitCode: 1, spawnError }),
       );
 
