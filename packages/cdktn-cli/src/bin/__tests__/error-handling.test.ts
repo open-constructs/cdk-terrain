@@ -111,6 +111,21 @@ describe("runCli", () => {
   const plainObject = { foo: "bar" };
   const circular: Record<string, unknown> = {};
   circular.self = circular;
+  // what node and cross-spawn reject with when the program is not on PATH
+  const spawnEnoent = (program: string) =>
+    Object.assign(new Error(`spawn ${program} ENOENT`), {
+      code: "ENOENT",
+      path: program,
+      syscall: `spawn ${program}`,
+    });
+  const terraformMissing = spawnEnoent("terraform");
+  const npmMissing = spawnEnoent("npm");
+  const originalBinary = process.env.TERRAFORM_BINARY_NAME;
+  beforeAll(() => delete process.env.TERRAFORM_BINARY_NAME);
+  afterAll(() => {
+    if (originalBinary !== undefined)
+      process.env.TERRAFORM_BINARY_NAME = originalBinary;
+  });
 
   it.each<{
     kind: string;
@@ -191,6 +206,24 @@ describe("runCli", () => {
       captured: [externalError],
     },
     {
+      kind: "a missing terraform binary as one line naming how to choose another, uncaptured",
+      args: ["boom"],
+      thrown: terraformMissing,
+      stdout: [],
+      stderr: [
+        'Usage Error: Could not find "terraform" on PATH. Install it, or choose another Terraform-compatible CLI with --binary, CDKTF_BINARY or TERRAFORM_BINARY_NAME (for example --binary tofu).',
+      ],
+      captured: [],
+    },
+    {
+      kind: "a missing program other than the terraform binary as a crash",
+      args: ["boom"],
+      thrown: npmMissing,
+      stdout: DEBUG_STDOUT,
+      stderr: ["spawn npm ENOENT", npmMissing.stack, ...DEBUG_STDERR],
+      captured: [npmMissing],
+    },
+    {
       kind: "an invalid choice with the yargs validation text, uncaptured",
       args: ["choice", "--language=nope"],
       stdout: [expect.stringContaining("Invalid values")],
@@ -206,6 +239,22 @@ describe("runCli", () => {
     // a rejected argument must stop the command itself, not only fail the exit
     expect(choiceHandler).not.toHaveBeenCalled();
     expect(exitCode).toBe(1);
+  });
+
+  it("names the selected binary, and only that one, as missing", async () => {
+    process.env.TERRAFORM_BINARY_NAME = "tofu";
+    try {
+      const tofu = await run(["boom"], spawnEnoent("tofu"));
+      expect(tofu.stderr).toEqual([
+        expect.stringMatching(/^Usage Error: Could not find "tofu" on PATH\./),
+      ]);
+
+      // terraform is not the binary in use, so its absence is not this error
+      const terraform = await run(["boom"], terraformMissing);
+      expect(terraform.stderr[0]).toBe("spawn terraform ENOENT");
+    } finally {
+      delete process.env.TERRAFORM_BINARY_NAME;
+    }
   });
 
   it("reports a debug-collection failure without masking the original error", async () => {

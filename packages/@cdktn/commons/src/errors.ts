@@ -5,6 +5,7 @@ import * as Sentry from "@sentry/node";
 // terraform.ts and load errors.ts before the factories exist.
 import { CommandErrorType, sendErrorTelemetry } from "./telemetry";
 import { processState } from "./process-state";
+import { terraformBinaryName } from "./terraform";
 
 type ErrorType = "Internal" | "External" | "Usage";
 export function IsErrorType(error: any, type: ErrorType): boolean {
@@ -63,3 +64,20 @@ export const Errors = {
     return scopeState.scope;
   },
 };
+
+/**
+ * Turns a failed spawn of the selected Terraform-compatible binary, because it
+ * is not on PATH, into a Usage error that says how to pick another binary.
+ * Any other error comes back unchanged.
+ */
+export function withMissingTerraformBinaryHint(error: unknown): unknown {
+  const binary = terraformBinaryName();
+  const spawnError = error as { code?: unknown; path?: unknown } | null;
+  if (spawnError?.code !== "ENOENT" || spawnError.path !== binary) {
+    return error;
+  }
+  return Errors.Usage(
+    `Could not find "${binary}" on PATH. Install it, or choose another Terraform-compatible CLI with --binary, CDKTF_BINARY or TERRAFORM_BINARY_NAME (for example --binary tofu).`,
+    error as Error,
+  );
+}
