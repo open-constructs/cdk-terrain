@@ -111,7 +111,7 @@ describe("runCli", () => {
   const plainObject = { foo: "bar" };
   const circular: Record<string, unknown> = {};
   circular.self = circular;
-  // what node and cross-spawn reject with when the program is not on PATH
+  // the error node and cross-spawn emit when the program is not on PATH
   const spawnEnoent = (program: string) =>
     Object.assign(new Error(`spawn ${program} ENOENT`), {
       code: "ENOENT",
@@ -120,6 +120,11 @@ describe("runCli", () => {
     });
   const terraformMissing = spawnEnoent("terraform");
   const npmMissing = spawnEnoent("npm");
+  // on PATH but not executable: not a missing binary
+  const terraformNotExecutable = Object.assign(
+    new Error("spawn terraform EACCES"),
+    { code: "EACCES", path: "terraform", syscall: "spawn terraform" },
+  );
   const originalBinary = process.env.TERRAFORM_BINARY_NAME;
   beforeAll(() => delete process.env.TERRAFORM_BINARY_NAME);
   afterAll(() => {
@@ -222,6 +227,18 @@ describe("runCli", () => {
       stdout: DEBUG_STDOUT,
       stderr: ["spawn npm ENOENT", npmMissing.stack, ...DEBUG_STDERR],
       captured: [npmMissing],
+    },
+    {
+      kind: "a terraform binary that cannot be executed as a crash",
+      args: ["boom"],
+      thrown: terraformNotExecutable,
+      stdout: DEBUG_STDOUT,
+      stderr: [
+        "spawn terraform EACCES",
+        terraformNotExecutable.stack,
+        ...DEBUG_STDERR,
+      ],
+      captured: [terraformNotExecutable],
     },
     {
       kind: "an invalid choice with the yargs validation text, uncaptured",

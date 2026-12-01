@@ -25,7 +25,9 @@ import {
 
 interface DeployContext {
   exitCode?: number;
-  // set when terraform could not be started at all, e.g. not on PATH
+  /**
+   * Set when terraform could not be started at all, e.g. not on PATH
+   */
   spawnError?: unknown;
   /**
    * Terraform will exit with 1 if it was cancelled, but we don't want to fail in that case
@@ -222,6 +224,7 @@ export function makeTerraformPtyService(spawn = spawnInteractive) {
 
           sendBack({ type: "EXITED", exitCode });
         },
+        // non-zero so the run fails even if the rejection reason is falsy
         (spawnError) => sendBack({ type: "EXITED", exitCode: 1, spawnError }),
       );
 
@@ -359,7 +362,7 @@ export const deployMachine = setup({
     stopped: { type: "final" },
   },
   // The machine's output is produced when it reaches a top-level final state (exited/stopped), carrying the
-  // terraform exit code captured into context on the EXITED transition.
+  // terraform exit code (or the error that kept terraform from starting) captured into context on EXITED.
   output: ({ context }) => ({
     exitCode: context.exitCode,
     spawnError: context.spawnError,
