@@ -63,7 +63,7 @@ function complexInputType(model: AttributeTypeModel): string {
         (model as CollectionAttributeTypeModel).elementType,
       )} }`;
     default:
-      return model.storedClassType;
+      return declaredName(model);
   }
 }
 
@@ -177,8 +177,29 @@ export class SimpleAttributeTypeModel implements AttributeTypeModel {
   }
 }
 
+/** The struct type model behind `type`, looking through collections. */
+export function structTypeModelOf(
+  type: AttributeTypeModel | undefined,
+): StructAttributeTypeModel | undefined {
+  if (type instanceof StructAttributeTypeModel) return type;
+  const element = (type as CollectionAttributeTypeModel | undefined)
+    ?.elementType;
+  return element ? structTypeModelOf(element) : undefined;
+}
+
+// The input-side name for a collection's element; differs from storedClassType only under compatible dedup.
+function declaredName(element: AttributeTypeModel): string {
+  return element instanceof StructAttributeTypeModel && element.declaredStruct
+    ? element.declaredStruct.name
+    : element.storedClassType;
+}
+
 export class StructAttributeTypeModel implements AttributeTypeModel {
-  constructor(public readonly struct: Struct) {}
+  // Set by compatible dedup: `struct` is the shared machinery, this is the name callers keep using.
+  public declaredStruct?: Struct;
+
+  // Mutable so struct dedup can repoint it at the canonical struct.
+  constructor(public struct: Struct) {}
 
   get typeModelType() {
     return "struct";
@@ -197,7 +218,7 @@ export class StructAttributeTypeModel implements AttributeTypeModel {
   }
 
   get inputTypeDefinition() {
-    return this.struct.name;
+    return (this.declaredStruct ?? this.struct).name;
   }
 
   getAttributeAccessFunction(name: string) {
@@ -240,7 +261,7 @@ export class ListAttributeTypeModel implements CollectionAttributeTypeModel {
   constructor(
     public readonly elementType: AttributeTypeModel,
     public readonly isSingleItem: boolean,
-    private readonly isBlock: boolean,
+    public readonly isBlock: boolean,
   ) {
     if (this.struct) {
       this.struct.isSingleItem = this.isSingleItem || false;
@@ -370,7 +391,7 @@ export class SetAttributeTypeModel implements CollectionAttributeTypeModel {
   constructor(
     public readonly elementType: AttributeTypeModel,
     public readonly isSingleItem: boolean,
-    private readonly isBlock: boolean,
+    public readonly isBlock: boolean,
   ) {
     if (this.struct) {
       this.struct.isSingleItem = this.isSingleItem || false;
