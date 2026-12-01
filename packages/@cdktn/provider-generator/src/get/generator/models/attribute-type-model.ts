@@ -49,6 +49,24 @@ export function describeTerraformType(model: AttributeTypeModel): string {
   }
 }
 
+// Input type of a struct-containing type, matching the internalValue of the list
+// and map classes emitted for its struct (e.g. list(list(object)) => X[][], not XList[]).
+function complexInputType(model: AttributeTypeModel): string {
+  switch (model.typeModelType) {
+    case "list":
+    case "set":
+      return `${complexInputType(
+        (model as CollectionAttributeTypeModel).elementType,
+      )}[]`;
+    case "map":
+      return `{ [key: string]: ${complexInputType(
+        (model as CollectionAttributeTypeModel).elementType,
+      )} }`;
+    default:
+      return model.storedClassType;
+  }
+}
+
 export class SkippedAttributeTypeModel implements AttributeTypeModel {
   constructor() {}
 
@@ -270,7 +288,7 @@ export class ListAttributeTypeModel implements CollectionAttributeTypeModel {
     } else if (this.elementType.storedClassType === "boolean") {
       return "Array<boolean | cdktn.IResolvable> | cdktn.IResolvable";
     } else if (this.isComplex) {
-      return `${this.elementType.storedClassType}[] | cdktn.IResolvable`;
+      return `${complexInputType(this.elementType)}[] | cdktn.IResolvable`;
     } else if (this.elementType.typeModelType !== "simple") {
       return `${this.elementType.inputTypeDefinition}[] | cdktn.IResolvable`;
     } else {
@@ -400,7 +418,7 @@ export class SetAttributeTypeModel implements CollectionAttributeTypeModel {
     } else if (this.elementType.storedClassType === "boolean") {
       return "Array<boolean | cdktn.IResolvable> | cdktn.IResolvable";
     } else if (this.isComplex) {
-      return `${this.elementType.storedClassType}[] | cdktn.IResolvable`;
+      return `${complexInputType(this.elementType)}[] | cdktn.IResolvable`;
     } else if (this.elementType.typeModelType !== "simple") {
       return `${this.elementType.inputTypeDefinition}[] | cdktn.IResolvable`;
     } else {
@@ -503,7 +521,7 @@ export class MapAttributeTypeModel implements CollectionAttributeTypeModel {
     if (this.elementType.storedClassType === "boolean") {
       return `{ [key: string]: (${this.elementType.storedClassType} | cdktn.IResolvable) }`;
     } else if (this.isComplex) {
-      return `{ [key: string]: ${this.elementType.storedClassType} } | cdktn.IResolvable`;
+      return `{ [key: string]: ${complexInputType(this.elementType)} } | cdktn.IResolvable`;
     } else if (this.elementType.typeModelType !== "simple") {
       return `{ [key: string]: ${this.elementType.inputTypeDefinition} } | cdktn.IResolvable`;
     } else {

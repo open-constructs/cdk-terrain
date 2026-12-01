@@ -403,7 +403,7 @@ export class StructEmitter {
 
     if (struct.assignable) {
       this.code.line(
-        `public internalValue? : ${struct.mapName}[] | cdktn.IResolvable`,
+        `public internalValue? : { [key: string]: ${struct.name} }[] | cdktn.IResolvable`,
       );
     }
 
