@@ -107,8 +107,29 @@ async function drainStdio(): Promise<void> {
   );
 }
 
+const guardedStreams = new WeakSet<NodeJS.WriteStream>();
+
+// A reader that closes while a command is still printing (`cdktn deploy |
+// head -1`) makes the next write emit EPIPE as an 'error' event. Unhandled,
+// that crashes the process and cuts off an in-flight terraform apply, leaving
+// its state lock behind. Stop writing quietly and let the command finish.
+// Writes after that hit the destroyed stream; anything else still throws.
+export function ignoreClosedStdio(
+  streams: NodeJS.WriteStream[] = [process.stdout, process.stderr],
+): void {
+  for (const stream of streams) {
+    if (guardedStreams.has(stream)) continue;
+    guardedStreams.add(stream);
+    stream.on("error", (err: NodeJS.ErrnoException) => {
+      if (err.code === "EPIPE" || err.code === "ERR_STREAM_DESTROYED") return;
+      throw err;
+    });
+  }
+}
+
 export function runCli(y: yargs.Argv): Promise<void> {
   let failure: CliFailure | undefined;
+  ignoreClosedStdio();
 
   y.fail((message, error) => {
     // Must stay synchronous: yargs discards the return value, so an await here

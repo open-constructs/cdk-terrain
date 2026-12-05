@@ -107,6 +107,25 @@ function fixtureSource(errorHandlingPath: string): string {
           process.stdin.resume();
         });
       },
+    )
+    .command(
+      "pipedlong",
+      "keeps printing after the stdout reader is gone, then records it finished",
+      () => {},
+      async () => {
+        console.log("pipedlong-first-line");
+        await new Promise((resolve) => {
+          process.stdin.once("end", resolve);
+          process.stdin.resume();
+        });
+        // writes straight to the stream, like the progress renderer, each
+        // after a turn of the event loop so an EPIPE 'error' can fire between
+        for (let i = 0; i < 20; i++) {
+          process.stdout.write("pipedlong-line-" + i + "\\n");
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        require("fs").writeFileSync(process.env.TEST_DONE_FILE, "done");
+      },
     );
 
   void runCli(cli);
@@ -363,6 +382,38 @@ describe("runCli child-process smoke test", () => {
     expect(firstChunk).toContain("pipedok-first-line");
     expect(exitCode).toBe(0);
     expect(stderr).not.toContain("EPIPE");
+    expectNoRuntimeNoise(stderr);
+  }, 15000);
+
+  it("finishes the command when the stdout reader closes while it is still printing", async () => {
+    // `cdktn deploy | head -1`: the reader goes away mid-run, so the
+    // command's own writes get EPIPE long before the success path drains
+    const doneFile = path.join(
+      fs.mkdtempSync(path.join(os.tmpdir(), "cdktn-pipedlong-")),
+      "done",
+    );
+    const child = spawn(process.execPath, [bundlePath, "pipedlong"], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, TEST_DONE_FILE: doneFile },
+    });
+    let stderr = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => (stderr += chunk));
+    const firstChunk = await new Promise<string>((resolve) => {
+      child.stdout.setEncoding("utf8");
+      child.stdout.once("data", resolve);
+    });
+    child.stdout.destroy(); // closes the read end: every later write is EPIPE
+    child.stdin.end(); // only now does the handler start writing again
+    const [exitCode] = await new Promise<[number | null, string | null]>(
+      (resolve) =>
+        child.once("close", (code, signal) => resolve([code, signal])),
+    );
+
+    expect(firstChunk).toContain("pipedlong-first-line");
+    expect(exitCode).toBe(0);
+    expect(stderr).not.toContain("EPIPE");
+    expect(fs.existsSync(doneFile)).toBe(true);
     expectNoRuntimeNoise(stderr);
   }, 15000);
 
