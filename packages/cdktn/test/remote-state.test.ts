@@ -258,27 +258,81 @@ describe("s3", () => {
     expect(Testing.synth(stack)).toMatchSnapshot();
   });
 
-  test("renders deprecated top-level assume-role options inside assume_role", () => {
-    const app = Testing.app();
-    const stack = new TerraformStack(app, "test");
+  describe("deprecated top-level assume-role options", () => {
+    function remoteStateConfig(targetVersions?: Record<string, string>) {
+      const app = Testing.app({
+        context: targetVersions ? { targetVersions } : undefined,
+      });
+      const stack = new TerraformStack(app, "test");
+      new b.DataTerraformRemoteStateS3(stack, "remote", {
+        bucket: "mybucket",
+        key: "path/to/my/key",
+        roleArn: "arn:aws:iam::123456789012:role/state",
+        externalId: "external-id",
+      });
+      return { stack, synth: () => Testing.synth(stack, true) };
+    }
 
-    new b.DataTerraformRemoteStateS3(stack, "remote", {
-      bucket: "mybucket",
-      key: "path/to/my/key",
-      roleArn: "arn:aws:iam::123456789012:role/state",
-      externalId: "external-id",
+    test("render inside assume_role for terraform 1.6+ and opentofu", () => {
+      const { synth } = remoteStateConfig({
+        terraform: ">=1.6.0",
+        opentofu: ">=1.6.0",
+      });
+      expect(
+        JSON.parse(synth()).data.terraform_remote_state.remote.config,
+      ).toEqual({
+        bucket: "mybucket",
+        key: "path/to/my/key",
+        assume_role: {
+          role_arn: "arn:aws:iam::123456789012:role/state",
+          external_id: "external-id",
+        },
+      });
     });
 
-    expect(
-      JSON.parse(Testing.synth(stack)).data.terraform_remote_state.remote
-        .config,
-    ).toEqual({
-      bucket: "mybucket",
-      key: "path/to/my/key",
-      assume_role: {
+    test("render at the top level for terraform below 1.6", () => {
+      const { synth } = remoteStateConfig({ terraform: "~1.5.7" });
+      expect(
+        JSON.parse(synth()).data.terraform_remote_state.remote.config,
+      ).toEqual({
+        bucket: "mybucket",
+        key: "path/to/my/key",
         role_arn: "arn:aws:iam::123456789012:role/state",
         external_id: "external-id",
-      },
+      });
+    });
+
+    test("fail validation for the default targets", () => {
+      const { synth } = remoteStateConfig();
+      expect(synth).toThrow(
+        "The deprecated S3 option(s) roleArn, externalId can't be rendered for every targeted version",
+      );
+    });
+
+    test("render for the targets of the stack that reads the state", () => {
+      const app = Testing.app();
+      const producer = new TerraformStack(app, "producer");
+      producer.node.setContext("targetVersions", { terraform: ">=1.6.0" });
+      const backend = new b.S3Backend(producer, {
+        bucket: "mybucket",
+        key: "k",
+        roleArn: "arn",
+      });
+      const consumer = new TerraformStack(app, "consumer");
+      consumer.node.setContext("targetVersions", { terraform: "~1.5.7" });
+      backend.getRemoteStateDataSource(consumer, "remote", "producer");
+
+      expect(
+        JSON.parse(Testing.synth(producer, true)).terraform.backend.s3,
+      ).toEqual({
+        bucket: "mybucket",
+        key: "k",
+        assume_role: { role_arn: "arn" },
+      });
+      expect(
+        JSON.parse(Testing.synth(consumer, true)).data.terraform_remote_state
+          .remote.config,
+      ).toEqual({ bucket: "mybucket", key: "k", role_arn: "arn" });
     });
   });
 

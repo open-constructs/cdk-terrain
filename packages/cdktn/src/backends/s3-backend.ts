@@ -1,23 +1,32 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
-import { Construct } from "constructs";
+import { Construct, IConstruct } from "constructs";
 import { TerraformBackend } from "../terraform-backend";
 import {
   DataTerraformRemoteStateConfig,
   TerraformRemoteState,
 } from "../terraform-remote-state";
-import { keysToSnakeCase } from "../util";
-import { ValidateFeatureTargetSupport } from "../validations";
+import { keysToSnakeCase, snakeCase } from "../util";
+import {
+  checkFeatureSupportedByTargets,
+  resolveTargetVersions,
+  TerraformFeatureVersionConstraints,
+  ValidateFeatureTargetSupport,
+} from "../validations";
 
 /**
  * Configures the stack to store its Terraform state in the `s3` backend.
  */
 export class S3Backend extends TerraformBackend {
   private readonly props: S3BackendConfig;
+  private readonly renderedProps: S3BackendConfig;
 
   constructor(scope: Construct, props: S3BackendConfig) {
     super(scope, "backend", "s3");
-    this.props = nestDeprecatedAssumeRoleOptions(props);
+    this.props = props;
+    const rendered = renderDeprecatedAssumeRoleOptions(this, props);
+    this.renderedProps = rendered.config;
+    addErrors(this, rendered.errors);
 
     if (props.useLockfile) {
       this.node.addValidation(
@@ -30,11 +39,11 @@ export class S3Backend extends TerraformBackend {
   }
 
   protected synthesizeAttributes(): { [name: string]: any } {
-    return keysToSnakeCase({ ...this.props });
+    return keysToSnakeCase({ ...this.renderedProps });
   }
 
   protected synthesizeHclAttributes(): { [name: string]: any } {
-    return keysToSnakeCase({ ...this.props });
+    return keysToSnakeCase({ ...this.renderedProps });
   }
 
   public getRemoteStateDataSource(
@@ -42,6 +51,8 @@ export class S3Backend extends TerraformBackend {
     name: string,
     _fromStack: string,
   ): TerraformRemoteState {
+    // the unrendered props, so the data source renders them for the
+    // targets of its own stack
     return new DataTerraformRemoteStateS3(scope, name, {
       ...this.props,
       workspace: "${terraform.workspace}",
@@ -58,7 +69,10 @@ export class DataTerraformRemoteStateS3 extends TerraformRemoteState {
     id: string,
     config: DataTerraformRemoteStateS3Config,
   ) {
-    super(scope, id, "s3", nestDeprecatedAssumeRoleOptions(config));
+    // reads the targets from scope, which a new child inherits unchanged
+    const rendered = renderDeprecatedAssumeRoleOptions(scope, config);
+    super(scope, id, "s3", rendered.config);
+    addErrors(this, rendered.errors);
   }
 }
 
@@ -72,14 +86,29 @@ const DEPRECATED_ASSUME_ROLE_OPTIONS = {
   sessionName: "sessionName",
 } as const;
 
+// The s3 backend (and terraform_remote_state with it) gained the nested
+// assume_role block in Terraform 1.6.0 and removed the top-level arguments
+// in 1.10.0. Every OpenTofu release accepts both.
+const NESTED_ASSUME_ROLE_SUPPORT: TerraformFeatureVersionConstraints = {
+  terraform: ">=1.6.0",
+  opentofu: ">=1.6.0",
+};
+const TOP_LEVEL_ASSUME_ROLE_SUPPORT: TerraformFeatureVersionConstraints = {
+  terraform: "<1.10.0",
+  opentofu: "*",
+};
+
 /**
- * Moves the deprecated top-level assume-role options into `assumeRole`.
- * Terraform 1.10 removed the top-level arguments; the nested assume_role
- * block (Terraform 1.6+, OpenTofu) replaces them.
+ * Renders the deprecated top-level assume-role options in the form that
+ * every declared target version accepts: nested in `assumeRole` when all
+ * targets support the assume_role block, else top-level when all targets
+ * still accept those arguments. When neither holds, it keeps the top-level
+ * form and returns a validation error.
  */
-function nestDeprecatedAssumeRoleOptions<T extends S3BackendConfig>(
+function renderDeprecatedAssumeRoleOptions<T extends S3BackendConfig>(
+  scope: IConstruct,
   config: T,
-): T {
+): { config: T; errors: string[] } {
   const rest: { [key: string]: any } = { ...config };
   const assumeRole: { [key: string]: any } = {};
   const given: string[] = [];
@@ -90,7 +119,8 @@ function nestDeprecatedAssumeRoleOptions<T extends S3BackendConfig>(
     }
     delete rest[flat];
   }
-  if (given.length === 0) return config;
+  if (given.length === 0) return { config, errors: [] };
+  // no Terraform or OpenTofu version accepts both forms together
   if (config.assumeRole !== undefined) {
     throw new Error(
       `S3 backend: assumeRole cannot be combined with the deprecated top-level option(s) ${given.join(
@@ -98,7 +128,50 @@ function nestDeprecatedAssumeRoleOptions<T extends S3BackendConfig>(
       )}; move them into assumeRole.`,
     );
   }
-  return { ...rest, assumeRole } as T;
+
+  // malformed targetVersions: keep the top-level form, as before
+  const { targets } = resolveTargetVersions(scope);
+  if (!targets) return { config, errors: [] };
+  const supportedByTargets = (
+    supportedIn: TerraformFeatureVersionConstraints,
+  ) => checkFeatureSupportedByTargets("", supportedIn, targets).length === 0;
+
+  if (supportedByTargets(NESTED_ASSUME_ROLE_SUPPORT)) {
+    return { config: { ...rest, assumeRole } as T, errors: [] };
+  }
+  if (supportedByTargets(TOP_LEVEL_ASSUME_ROLE_SUPPORT)) {
+    return { config, errors: [] };
+  }
+
+  const declared = Object.entries(targets)
+    .map(([product, range]) => `${product} ${range}`)
+    .join(", ");
+  const topLevel = given.map((option) => snakeCase(option)).join(", ");
+  const nested = given
+    .map(
+      (option) =>
+        `assume_role.${snakeCase(
+          DEPRECATED_ASSUME_ROLE_OPTIONS[
+            option as keyof typeof DEPRECATED_ASSUME_ROLE_OPTIONS
+          ],
+        )}`,
+    )
+    .join(", ");
+  return {
+    config,
+    errors: [
+      `The deprecated S3 option(s) ${given.join(
+        ", ",
+      )} can't be rendered for every targeted version (${declared}): Terraform before 1.6.0 accepts only the top-level ${topLevel}, and Terraform 1.10.0 and later accept only ${nested}. Set targetVersions.terraform to ">=1.6.0" to render the assume_role block, or below "1.10.0" to keep the top-level arguments.`,
+    ],
+  };
+}
+
+/** Fails validation of `construct` with `errors`, if there are any. */
+function addErrors(construct: IConstruct, errors: string[]) {
+  if (errors.length > 0) {
+    construct.node.addValidation({ validate: () => errors });
+  }
 }
 
 /**

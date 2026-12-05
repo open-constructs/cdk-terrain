@@ -336,50 +336,141 @@ test("s3 backend (useLockfile: true)", () => {
 });
 
 describe("s3 backend deprecated top-level assume-role options", () => {
-  // Terraform 1.10+ rejects role_arn and its siblings at the top level of the
-  // s3 backend; they must render inside the nested assume_role block.
-  test("render inside the assume_role block", () => {
-    const app = Testing.app();
-    const stack = new TerraformStack(app, "test");
-    new b.S3Backend(stack, {
-      bucket: "mybucket",
-      key: "path/to/my/key",
-      roleArn: "arn:aws:iam::123456789012:role/state",
-      assumeRolePolicy: "policy json",
-      assumeRolePolicyArns: ["arn:aws:iam::aws:policy/ReadOnlyAccess"],
-      assumeRoleTags: { CostCenter: "abc" },
-      assumeRoleTransitiveTagKeys: ["CostCenter"],
-      externalId: "external-id",
-      sessionName: "session",
-    });
+  // Terraform 1.6.0 added the nested assume_role block and 1.10.0 removed the
+  // top-level arguments; OpenTofu accepts both. The rendering follows the
+  // declared targetVersions.
+  const flatOptions = {
+    roleArn: "arn:aws:iam::123456789012:role/state",
+    assumeRolePolicy: "policy json",
+    assumeRolePolicyArns: ["arn:aws:iam::aws:policy/ReadOnlyAccess"],
+    assumeRoleTags: { CostCenter: "abc" },
+    assumeRoleTransitiveTagKeys: ["CostCenter"],
+    externalId: "external-id",
+    sessionName: "session",
+  };
+  const nested = {
+    bucket: "mybucket",
+    key: "k",
+    assume_role: {
+      role_arn: "arn:aws:iam::123456789012:role/state",
+      policy: "policy json",
+      policy_arns: ["arn:aws:iam::aws:policy/ReadOnlyAccess"],
+      tags: { CostCenter: "abc" },
+      transitive_tag_keys: ["CostCenter"],
+      external_id: "external-id",
+      session_name: "session",
+    },
+  };
+  const flat = {
+    bucket: "mybucket",
+    key: "k",
+    role_arn: "arn:aws:iam::123456789012:role/state",
+    assume_role_policy: "policy json",
+    assume_role_policy_arns: ["arn:aws:iam::aws:policy/ReadOnlyAccess"],
+    assume_role_tags: { cost_center: "abc" },
+    assume_role_transitive_tag_keys: ["CostCenter"],
+    external_id: "external-id",
+    session_name: "session",
+  };
 
+  function s3Stack(
+    targetVersions: Record<string, string> | undefined,
+    config: Omit<b.S3BackendConfig, "bucket" | "key"> = flatOptions,
+  ) {
+    const app = Testing.app({
+      context: targetVersions ? { targetVersions } : undefined,
+    });
+    const stack = new TerraformStack(app, "test");
+    new b.S3Backend(stack, { bucket: "mybucket", key: "k", ...config });
+    return stack;
+  }
+
+  test.each([
+    ["terraform below 1.6", { terraform: "~1.5.7" }, flat],
+    ["terraform 1.5.7 to 1.9", { terraform: ">=1.5.7 <1.10.0" }, flat],
+    ["terraform 1.6+", { terraform: ">=1.6.0" }, nested],
+    ["terraform 1.6 to 1.9", { terraform: ">=1.6.0 <1.10.0" }, nested],
+    ["terraform 1.10+", { terraform: ">=1.10.0" }, nested],
+    ["opentofu only", { opentofu: ">=1.6.0" }, nested],
+    [
+      "terraform 1.6+ and opentofu",
+      { terraform: ">=1.6.0", opentofu: ">=1.6.0" },
+      nested,
+    ],
+    [
+      "terraform below 1.6 and opentofu",
+      { terraform: "~1.5.7", opentofu: ">=1.6.0" },
+      flat,
+    ],
+  ])("%s: %j", (_name, targetVersions, expected) => {
+    const stack = s3Stack(targetVersions);
+    expect(JSON.parse(Testing.synth(stack, true)).terraform.backend.s3).toEqual(
+      expected,
+    );
+  });
+
+  test.each([
+    ["the default targets", undefined],
+    ["terraform 1.5.7+", { terraform: ">=1.5.7" }],
+    [
+      "terraform 1.5.7+ and opentofu",
+      { terraform: ">=1.5.7", opentofu: ">=1.6.0" },
+    ],
+  ])("fail validation for %s", (_name, targetVersions) => {
+    const stack = s3Stack(targetVersions, { roleArn: "arn", sessionName: "s" });
+    expect(() => Testing.synth(stack, true)).toThrow(
+      `The deprecated S3 option(s) roleArn, sessionName can't be rendered for every targeted version`,
+    );
+    // without validation the top-level form renders, as before
     expect(JSON.parse(Testing.synth(stack)).terraform.backend.s3).toEqual({
       bucket: "mybucket",
-      key: "path/to/my/key",
-      assume_role: {
-        role_arn: "arn:aws:iam::123456789012:role/state",
-        policy: "policy json",
-        policy_arns: ["arn:aws:iam::aws:policy/ReadOnlyAccess"],
-        tags: { CostCenter: "abc" },
-        transitive_tag_keys: ["CostCenter"],
-        external_id: "external-id",
-        session_name: "session",
-      },
+      key: "k",
+      role_arn: "arn",
+      session_name: "s",
     });
   });
 
+  test("the validation error names both forms and the versions", () => {
+    const stack = s3Stack(undefined, { roleArn: "arn", sessionName: "s" });
+    expect(() => Testing.synth(stack, true))
+      .toThrowErrorMatchingInlineSnapshot(`
+     "Validation failed with the following errors:
+       [test/backend] The deprecated S3 option(s) roleArn, sessionName can't be rendered for every targeted version (terraform >=1.5.7, opentofu >=1.6.0): Terraform before 1.6.0 accepts only the top-level role_arn, session_name, and Terraform 1.10.0 and later accept only assume_role.role_arn, assume_role.session_name. Set targetVersions.terraform to ">=1.6.0" to render the assume_role block, or below "1.10.0" to keep the top-level arguments.
+
+     If you wish to ignore these validations, pass 'skipValidation: true' to your App configuration.
+     "
+    `);
+  });
+
+  test.each([
+    ["the default targets", undefined],
+    ["terraform below 1.6", { terraform: "~1.5.7" }],
+  ])(
+    "leave an explicit assumeRole unchanged for %s",
+    (_name, targetVersions) => {
+      const stack = s3Stack(targetVersions, {
+        assumeRole: { roleArn: "arn", sessionName: "s" },
+      });
+      expect(
+        JSON.parse(Testing.synth(stack, true)).terraform.backend.s3,
+      ).toEqual({
+        bucket: "mybucket",
+        key: "k",
+        assume_role: { role_arn: "arn", session_name: "s" },
+      });
+    },
+  );
+
   test("cannot be combined with assumeRole", () => {
-    const app = Testing.app();
-    const stack = new TerraformStack(app, "test");
-    expect(
-      () =>
-        new b.S3Backend(stack, {
-          bucket: "mybucket",
-          key: "path/to/my/key",
+    expect(() =>
+      s3Stack(
+        { terraform: "~1.5.7" },
+        {
           roleArn: "arn:aws:iam::123456789012:role/a",
           sessionName: "session",
           assumeRole: { roleArn: "arn:aws:iam::123456789012:role/b" },
-        }),
+        },
+      ),
     ).toThrow(
       "S3 backend: assumeRole cannot be combined with the deprecated top-level option(s) roleArn, sessionName; move them into assumeRole.",
     );
