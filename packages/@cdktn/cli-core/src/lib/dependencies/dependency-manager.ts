@@ -192,7 +192,7 @@ export class DependencyManager {
       }
   > {
     console.log(`Upgrading ${constraint.simplifiedName}...`);
-    const cdktfJson = new CdktfConfigManager();
+    const cdktfJson = new CdktfConfigManager(this.projectDirectory);
     const prebuiltVersion = await this.getCurrentlyInstalledVersion(constraint);
     if (prebuiltVersion) {
       await this.upgradePrebuiltProvider(constraint, prebuiltVersion);
@@ -416,7 +416,7 @@ export class DependencyManager {
       }
     }
 
-    await new CdktfConfigManager().addProvider(constraint);
+    await new CdktfConfigManager(this.projectDirectory).addProvider(constraint);
   }
 
   /**
