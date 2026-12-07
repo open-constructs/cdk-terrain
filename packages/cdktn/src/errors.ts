@@ -30,6 +30,12 @@ To skip validations, add 'skipValidation: true' to your App config.
     `,
   );
 
+export const prepareDidNotConverge = (stackPath: string, passes: number) =>
+  new Error(
+    `${stackPath ? `Stack '${stackPath}'` : "The app"} still created new elements after ${passes} passes over its elements. An element's toTerraform() (or something it resolves) creates elements that in turn create elements without end; make the creation idempotent (look up an existing child before creating one).
+    `,
+  );
+
 export const providerVersionMismatch = () =>
   new Error(
     `Version mismatch detected: Your provider bindings are built for an older version of CDKTn.

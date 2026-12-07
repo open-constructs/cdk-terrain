@@ -44,6 +44,7 @@ import {
   stackHasCircularDependency,
   stackIdContainsWhitespace,
   stackValidationFailure,
+  prepareDidNotConverge,
 } from "./errors";
 
 type StackIdentifier = string;
@@ -287,12 +288,42 @@ export class TerraformStack extends Construct {
   public _runPreparingResolve() {
     this._usedFunctions.clear();
     this._usedProviderFunctions.clear();
-    terraformElements(this).forEach((e) =>
-      e._resetResolveDiscoveredProviderFeatureUsage(),
-    );
-    terraformElements(this).forEach((e) =>
-      resolve(this, e.toTerraform(), true),
-    );
+    this._preparedElements.clear();
+    this._prepareNewElements();
+  }
+
+  /**
+   * Elements already given their preparing resolve in the current pass.
+   * Lets `App.synth` re-enter a stack that gained elements from another
+   * stack's preparing resolve.
+   */
+  private readonly _preparedElements = new Set<TerraformElement>();
+
+  /**
+   * Fixpoint: an element's preparing resolve may create further elements
+   * (cross-stack outputs, children made in toTerraform(), elements in other
+   * stacks). Those get their own preparing resolve, until a pass creates
+   * nothing new.
+   *
+   * @internal
+   */
+  public _prepareNewElements(): boolean {
+    let didWork = false;
+    for (let pass = 0; ; pass++) {
+      const pending = terraformElements(this).filter(
+        (e) => !this._preparedElements.has(e),
+      );
+      if (pending.length === 0) return didWork;
+      if (pass >= MAX_PREPARE_PASSES) {
+        throw prepareDidNotConverge(this.node.path, MAX_PREPARE_PASSES);
+      }
+      didWork = true;
+      pending.forEach((e) => {
+        this._preparedElements.add(e);
+        e._resetResolveDiscoveredProviderFeatureUsage();
+      });
+      pending.forEach((e) => resolve(this, e.toTerraform(), true));
+    }
   }
 
   public addOverride(path: string, value: any) {
@@ -365,7 +396,9 @@ export class TerraformStack extends Construct {
         : {}),
     };
 
-    const elements = terraformElements(this);
+    const { elements, fragments } = renderUntilStable(this, (e) =>
+      resolve(this, e.toHclTerraform()),
+    );
 
     const metadatas = elements.map((e) => resolve(this, e.toMetadata()));
     for (const meta of metadatas) {
@@ -391,7 +424,6 @@ export class TerraformStack extends Construct {
     }, {});
 
     const tf = {};
-    const fragments = elements.map((e) => resolve(this, e.toHclTerraform()));
     const locals: { locals?: any } = {};
 
     const tfMeta = {
@@ -501,7 +533,11 @@ export class TerraformStack extends Construct {
         : {}),
     };
 
-    const elements = terraformElements(this);
+    // Render first: rendering an element may still create elements, and the
+    // metadata below must cover them too.
+    const { elements, fragments } = renderUntilStable(this, (e) =>
+      resolve(this, e.toTerraform()),
+    );
 
     const metadatas = elements.map((e) => resolve(this, e.toMetadata()));
     for (const meta of metadatas) {
@@ -528,7 +564,6 @@ export class TerraformStack extends Construct {
 
     (tf as any)["//"] = { metadata, outputs };
 
-    const fragments = elements.map((e) => resolve(this, e.toTerraform()));
     for (const fragment of fragments) {
       deepMerge(tf, fragment);
     }
@@ -619,6 +654,35 @@ export class TerraformStack extends Construct {
       return false;
     });
   }
+}
+
+/**
+ * Upper bound for fixpoint passes over a stack's elements. Each pass only
+ * handles elements created by the previous one, so hitting this means
+ * elements keep creating more elements forever.
+ */
+const MAX_PREPARE_PASSES = 100;
+
+/**
+ * Renders every element of the stack, then renders the elements created while
+ * rendering, until a pass creates nothing new. Returns the final elements in
+ * tree order with their fragment.
+ */
+function renderUntilStable(
+  stack: TerraformStack,
+  render: (e: TerraformElement) => any,
+): { elements: TerraformElement[]; fragments: any[] } {
+  const rendered = new Map<TerraformElement, any>();
+  for (let pass = 0; ; pass++) {
+    const pending = terraformElements(stack).filter((e) => !rendered.has(e));
+    if (pending.length === 0) break;
+    if (pass >= MAX_PREPARE_PASSES) {
+      throw prepareDidNotConverge(stack.node.path, MAX_PREPARE_PASSES);
+    }
+    pending.forEach((e) => rendered.set(e, render(e)));
+  }
+  const elements = terraformElements(stack);
+  return { elements, fragments: elements.map((e) => rendered.get(e)) };
 }
 
 /**
