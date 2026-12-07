@@ -38,12 +38,13 @@ export class StackSynthesizer implements IStackSynthesizer {
   ) {}
 
   synthesize(session: ISynthesisSession) {
-    invokeAspects(this.stack);
-
     if (!session.stacksPrepared) {
-      // Sessions not built by App.synth() arrive unprepared: prepare this
+      // Sessions not built by App.synth() arrive with aspects not yet invoked
+      // and the stack unprepared. Aspects run first (they may add or reference
+      // elements that prepare must see), then prepare this
       // stack so stale provider-feature and function usage is cleared and
       // rediscovered before validations run (ISynthesisSession.stacksPrepared).
+      invokeAspects(this.stack);
       this.stack.prepareStack();
     }
 
