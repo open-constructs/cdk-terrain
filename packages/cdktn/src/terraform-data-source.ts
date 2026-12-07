@@ -201,18 +201,18 @@ export class TerraformDataSource
   }
 
   /**
-   * Address of one instance of this resource when it was created with `forEach`
+   * Address of one instance of this data source when it was created with `forEach`
    * or `count`, usable wherever an `fqn` is, e.g. to reach an attribute of that
    * instance with `Fn.lookupNested(res.instanceFqn("key"), ["attr"])`, which
-   * renders `type.id["key"].attr`. `Fn.lookupNested(res.fqn, ["key", "attr"])`
-   * would render `type.id.key.attr`, which Terraform rejects for `for_each`.
+   * renders `data.type.id["key"].attr`. `Fn.lookupNested(res.fqn, ["key", "attr"])`
+   * would render `data.type.id.key.attr`, which Terraform rejects for `for_each`.
    *
    * @param key the `for_each` key (string) or `count` index (number); may be a
-   * token, in which case it renders as `type.id[<expression>]`
+   * token, in which case it renders as `data.type.id[<expression>]`
    *
    * @experimental
    */
-  public instanceFqn(key: any): string {
+  public instanceFqn(key: string | number): string {
     return Token.asString(indexAccess(this, key));
   }
 }

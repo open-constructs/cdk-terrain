@@ -15,47 +15,17 @@ import {
 const TERRAFORM_IDENTIFIER_REGEX = /^[_a-zA-Z][_a-zA-Z0-9]*$/;
 
 /**
- * Quotes a resolved string that mixes literal text and `${...}`
- * interpolations as a Terraform quoted template. Only the literal parts are
- * JSON-escaped; interpolated expressions stay verbatim (their inner quotes
- * must not be escaped), as TFExpression.resolveString does.
- * @param resolved The resolved string, with any interpolations rendered as `${...}`
- * @returns The string as a Terraform quoted template, quotes included
+ * True when the string is exactly one token with no literal text around it.
+ * @param str The string to inspect
+ * @returns Whether the string is a single token
  */
-function quoteTemplate(resolved: string): string {
-  // The literal text holds no bare ${ (each one starts an interpolation) but
-  // may hold an already escaped $${, so only %{ is escaped here.
-  const literal = (text: string) =>
-    quotedStringKeyFragment(text, true).replace(/(?<!%)%\{/g, () => "%%{");
-  let out = "";
-  let text = "";
-  let i = 0;
-  while (i < resolved.length) {
-    if (resolved.startsWith("$${", i)) {
-      // already escaped literal ${
-      text += "$${";
-      i += 3;
-    } else if (resolved.startsWith("${", i)) {
-      let depth = 0;
-      let j = i + 1;
-      for (; j < resolved.length; j++) {
-        const c = resolved[j];
-        if (c === '"') {
-          // skip a quoted string inside the expression
-          for (j++; j < resolved.length && resolved[j] !== '"'; j++) {
-            if (resolved[j] === "\\") j++;
-          }
-        } else if (c === "{") depth++;
-        else if (c === "}" && --depth === 0) break;
-      }
-      out += literal(text) + resolved.slice(i, j + 1);
-      text = "";
-      i = j + 1;
-    } else {
-      text += resolved[i++];
-    }
-  }
-  return `"${out}${literal(text)}"`;
+function isSingleToken(str: string): boolean {
+  const tokenList = Tokenization.reverseString(str);
+  return (
+    tokenList.literals.length === 0 &&
+    tokenList.escapes.length === 0 &&
+    tokenList.tokens.length + tokenList.intrinsic.length === 1
+  );
 }
 
 /**
@@ -186,17 +156,12 @@ class TFExpression extends Intrinsic implements IResolvable {
   // escapes a literal fragment for use as a Terraform *value* (only `\n` and
   // `${`) rather than as a quoted-string *key* (which also needs quotes and
   // backslashes escaped).
-  private resolveTokenKey(context: IResolveContext, key: string): string {
+  protected resolveTokenKey(context: IResolveContext, key: string): string {
     const tokenList = Tokenization.reverseString(key);
-    const numberOfTokens = tokenList.tokens.length + tokenList.intrinsic.length;
 
     // A key that is only a token (no literal fragments) is a bare reference
     // expression, not a quoted string - e.g. `(resource.id) = "v"`.
-    if (
-      tokenList.literals.length === 0 &&
-      tokenList.escapes.length === 0 &&
-      numberOfTokens === 1
-    ) {
+    if (isSingleToken(key)) {
       return context.resolve(key);
     }
 
@@ -469,17 +434,20 @@ class IndexAccess extends TFExpression {
     super({ target, key });
   }
 
-  private keyFromResolved(context: IResolveContext, resolved: any): string {
+  // A lone token may resolve to an expression (`${var.k}`, used bare) or to a
+  // plain literal (a Lazy producing "k"), which must be quoted.
+  private singleTokenKey(context: IResolveContext, key: string): string {
+    context.suppressBraces = false;
+    const resolved = context.resolve(key);
+    context.suppressBraces = true;
     if (typeof resolved !== "string") {
-      return this.resolveArg(context, this.key);
+      return this.resolveArg(context, key);
     }
-    // exactly one interpolation: use its expression unquoted
     const whole = /^\$\{([^]*)\}$/.exec(resolved);
     if (whole && !whole[1].includes("${")) {
       return whole[1];
     }
-    // literal, possibly with interpolations: a quoted template
-    return quoteTemplate(resolved);
+    return quotedStringKey(resolved, true);
   }
 
   public resolve(context: IResolveContext): string {
@@ -490,18 +458,15 @@ class IndexAccess extends TFExpression {
       Construct.isConstruct(this.target) && "fqn" in this.target
         ? this.target.fqn
         : this.resolveArg(context, this.target);
-    // A literal key is serialized as a quoted-string literal (quotes and
-    // template sequences escaped); anything unresolved goes through resolveArg.
+    // A literal key is a quoted-string literal; a key mixing literals and
+    // tokens is split into fragments so a literal `${` stays escaped.
     let key: string;
     if (typeof this.key === "string" && !Token.isUnresolved(this.key)) {
       key = quotedStringKey(this.key);
+    } else if (typeof this.key === "string" && isSingleToken(this.key)) {
+      key = this.singleTokenKey(context, this.key);
     } else if (typeof this.key === "string") {
-      // A string token may resolve to an expression (`${var.k}`) or to a
-      // plain literal (a Lazy producing "k"); a literal must be quoted.
-      context.suppressBraces = false;
-      const resolved = context.resolve(this.key);
-      context.suppressBraces = true;
-      key = this.keyFromResolved(context, resolved);
+      key = this.resolveTokenKey(context, this.key);
     } else {
       key = this.resolveArg(context, this.key);
     }

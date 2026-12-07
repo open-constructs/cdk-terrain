@@ -57,6 +57,8 @@ export function escapeAttributeName(name: string) {
   if (name === "importFrom") return `${name}Attribute`;
   // `move` could have common name collision with providers
   if (name === "moveTo") return `${name}Attribute`;
+  // `instanceFqn` is a method on resources and data sources
+  if (name === "instanceFqn") return `${name}Attribute`;
   // `software` attribute can be confused with the JSII Java runtime package (see #3115)
   if (name === "software") return `${name}Attribute`;
   return name;

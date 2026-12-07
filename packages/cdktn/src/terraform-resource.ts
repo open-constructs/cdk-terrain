@@ -493,7 +493,7 @@ export class TerraformResource
    *
    * @experimental
    */
-  public instanceFqn(key: any): string {
+  public instanceFqn(key: string | number): string {
     return Token.asString(indexAccess(this, key));
   }
 

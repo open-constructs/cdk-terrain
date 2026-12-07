@@ -92,6 +92,18 @@ describe("instanceFqn", () => {
     ).toEqual('${test_resource.res["pre-${var.k}"]}');
   });
 
+  it("escapes a literal ${ next to a token in a key", () => {
+    expect(
+      synthOutput(
+        (stack, res) =>
+          res.instanceFqn(
+            `d\${x}${new TerraformVariable(stack, "k", { type: "string" }).stringValue}`,
+          ),
+        { forEach },
+      ),
+    ).toEqual('${test_resource.res["d$${x}${var.k}"]}');
+  });
+
   it("keeps inner quotes of embedded interpolations unescaped", () => {
     expect(
       synthOutput(
