@@ -1,5 +1,6 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
+import { version } from "../package.json";
 import { Construct, ConstructOrder, IConstruct, Node } from "constructs";
 import { resolve } from "./_tokens";
 
@@ -90,7 +91,7 @@ function throwIfIdContainsWhitespace(str: string): void {
  */
 export class TerraformStack extends Construct {
   private readonly rawOverrides: any = {};
-  private readonly cdktfVersion: string;
+  private cdktfVersion: string;
   /**
    * The foreign construct this stack is hosted by, if any. See `attachToHost`.
    */
@@ -213,6 +214,12 @@ export class TerraformStack extends Construct {
    * stack's own subtree, and of the stack itself, are derived from their path
    * relative to `host`, so they cannot collide.
    *
+   * Context normally set by the cdktn `App` is not available in a foreign
+   * tree: the stack's `cdktfVersion` defaults to the cdktn version unless the
+   * tree sets the `cdktfVersion` context key. Other keys (`targetVersions`,
+   * `cdktfJsonPath`, ...) keep their documented defaults when unset, and can
+   * be set with `node.setContext` on the host or its ancestors.
+   *
    * Aspects added to the host or to constructs under it are invoked on the
    * hosted elements. Aspects added above the host are not inherited, and
    * cross-stack references to or from a hosted stack are not supported yet.
@@ -251,6 +258,9 @@ export class TerraformStack extends Construct {
         stack._host.node.path,
       );
     }
+    // The cdktn App sets this context key, a foreign tree has no such App.
+    // A value the foreign tree provides itself wins.
+    stack.cdktfVersion ??= version;
     Object.defineProperty(host, STACK_HOST_SYMBOL, { value: stack });
     stack._host = host;
     return stack;
