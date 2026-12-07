@@ -12,6 +12,7 @@ import {
   appValidationFailure,
   constructsOutsideOfStacks,
   noAppFound,
+  prepareDidNotConverge,
 } from "./errors";
 import { FAIL_ON_CONSTRUCTS_OUTSIDE_OF_STACKS } from "./features";
 
@@ -181,6 +182,19 @@ export class App extends Construct {
     // an aspect adds or references is prepared, then prepare, validate, render.
     stacks.forEach((stack) => invokeAspects(stack));
     stacks.forEach((stack) => stack.prepareStack());
+    // A stack's preparing resolve may create elements in stacks that were
+    // already prepared (e.g. a grant added to the principal's stack), so
+    // keep preparing every stack until none gains new elements.
+    // Visit every stack each round (no short-circuit) so the cap counts rounds.
+    for (
+      let pass = 0;
+      stacks.map((s) => s._prepareNewElements()).some(Boolean);
+      pass++
+    ) {
+      if (pass >= 100) {
+        throw prepareDidNotConverge(this.node.path, 100);
+      }
+    }
     stacks.forEach((stack) => stack.synthesizer.synthesize(session));
 
     if (!this.skipValidation) {
