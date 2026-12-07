@@ -257,3 +257,23 @@ describe("a cross-stack reference involving a hosted stack", () => {
     ).toThrow(/at 'HostTwo\/Two' from the TerraformStack at 'HostOne\/One'/);
   });
 });
+
+describe("context in a hosted stack", () => {
+  const stackMetadataVersion = (root: Construct) => {
+    const { stack } = hosted(root, "Host", "Versioned");
+    const outdir = tmp("hosted-synthesis.");
+    HostedSynthesis.synth([stack], { outdir });
+    return readStack(outdir, "Versioned")["//"].metadata.version;
+  };
+
+  test("defaults cdktfVersion to the cdktn version", () => {
+    expect(stackMetadataVersion(new ForeignRoot())).toEqual(version);
+  });
+
+  // A guard that the default never overrides context, not a regression test of the default.
+  test("keeps a cdktfVersion the foreign tree sets itself", () => {
+    const root = new ForeignRoot();
+    root.node.setContext("cdktfVersion", "9.9.9");
+    expect(stackMetadataVersion(root)).toEqual("9.9.9");
+  });
+});
