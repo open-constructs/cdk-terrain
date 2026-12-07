@@ -3,6 +3,7 @@
 import { Construct } from "constructs";
 import {
   ITerraformDependable,
+  Lazy,
   TerraformHclModule,
   TerraformStack,
   Testing,
@@ -65,6 +66,18 @@ describe.each(elements)("dependsOn on a %s", (_, create, dependsOnOf) => {
     expect(() => Testing.synth(stack)).toThrow(
       /test\/el.*dependsOn.*addDependsOn/s,
     );
+  });
+
+  it("resolves a token entry to its address", () => {
+    const { stack } = setup();
+    const el = create(stack);
+    el.dependsOn = [
+      Lazy.anyValue({ produce: () => "test_resource.first" }) as any,
+    ];
+
+    expect(dependsOnOf(JSON.parse(Testing.synth(stack)))).toEqual([
+      "test_resource.first",
+    ]);
   });
 
   it("adds dependencies with addDependsOn after the existing dependsOn entries", () => {
