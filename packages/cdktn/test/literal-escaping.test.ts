@@ -53,6 +53,14 @@ describe("escaping of template sequences in literal text", () => {
       );
     });
 
+    // Unlike $${, which is escaped again and so reads back verbatim, a %%{
+    // run passes through: Terraform reads %%{ as %{ and %%%{ as %%{.
+    it("passes %%%{ through unchanged, while $${ is escaped again", () => {
+      expect(resolve(stack, Fn.lower("a %%%{ if } $${b}"))).toBe(
+        '${lower("a %%%{ if } $$${b}")}',
+      );
+    });
+
     it("leaves a lone % and braces alone", () => {
       expect(resolve(stack, Fn.lower("100% {x} %"))).toBe(
         '${lower("100% {x} %")}',
