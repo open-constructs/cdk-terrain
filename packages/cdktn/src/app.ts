@@ -6,13 +6,12 @@ import { version } from "../package.json";
 import { DISABLE_STACK_TRACE_IN_METADATA } from "./annotations";
 import { Manifest } from "./manifest";
 import { ISynthesisSession } from "./synthesize";
-import { invokeAspects } from "./synthesize/synthesizer";
+import { prepareStacks } from "./synthesize/synthesizer";
 import { TerraformStack } from "./terraform-stack";
 import {
   appValidationFailure,
   constructsOutsideOfStacks,
   noAppFound,
-  prepareDidNotConverge,
 } from "./errors";
 import { FAIL_ON_CONSTRUCTS_OUTSIDE_OF_STACKS } from "./features";
 
@@ -178,23 +177,7 @@ export class App extends Construct {
       }
     }
 
-    // Same order as aws-cdk: aspects for every stack first, so that anything
-    // an aspect adds or references is prepared, then prepare, validate, render.
-    stacks.forEach((stack) => invokeAspects(stack));
-    stacks.forEach((stack) => stack.prepareStack());
-    // A stack's preparing resolve may create elements in stacks that were
-    // already prepared (e.g. a grant added to the principal's stack), so
-    // keep preparing every stack until none gains new elements.
-    // Visit every stack each round (no short-circuit) so the cap counts rounds.
-    for (
-      let pass = 0;
-      stacks.map((s) => s._prepareNewElements()).some(Boolean);
-      pass++
-    ) {
-      if (pass >= 100) {
-        throw prepareDidNotConverge(this.node.path, 100);
-      }
-    }
+    prepareStacks(stacks, this.node.path);
     stacks.forEach((stack) => stack.synthesizer.synthesize(session));
 
     if (!this.skipValidation) {

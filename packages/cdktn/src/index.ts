@@ -28,6 +28,7 @@ export * from "./terraform-hcl-module";
 export * from "./runtime";
 export * from "./terraform-dependable";
 export * from "./manifest";
+export * from "./hosted-synthesis";
 export * from "./terraform-asset";
 export * from "./synthesize";
 export * from "./annotations";

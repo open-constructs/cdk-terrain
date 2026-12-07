@@ -10,12 +10,15 @@ import { ConstructOrder, IConstruct, MetadataEntry } from "constructs";
 import { Aspects, IAspect } from "../aspect";
 import { StackAnnotation } from "../manifest";
 import { ValidateFeatureTargetSupport } from "../validations/target-versions";
-import { encounteredAnnotationWithLevelError } from "../errors";
 import {
   removeRequiredVersionFiles,
   writeRequiredVersionFiles,
   writesRequiredVersion,
 } from "./required-version";
+import {
+  encounteredAnnotationWithLevelError,
+  prepareDidNotConverge,
+} from "../errors";
 
 /**
  * Default stack synthesizer: invokes aspects, runs validations, collects annotations into the manifest and writes
@@ -44,7 +47,7 @@ export class StackSynthesizer implements IStackSynthesizer {
       // elements that prepare must see), then prepare this
       // stack so stale provider-feature and function usage is cleared and
       // rediscovered before validations run (ISynthesisSession.stacksPrepared).
-      invokeAspects(this.stack);
+      invokeStackAspects(this.stack);
       this.stack.prepareStack();
     }
 
@@ -76,13 +79,13 @@ export class StackSynthesizer implements IStackSynthesizer {
     }
 
     // call custom synthesis on child nodes (leafs first)
-    this.stack.node
-      .findAll(ConstructOrder.POSTORDER)
+    this.stack
+      ._ownedConstructs(ConstructOrder.POSTORDER)
       .forEach((node) => getCustomSynthesis(node)?.onSynthesize(session));
 
     // collect Annotations into Manifest
-    const annotations = this.stack.node
-      .findAll()
+    const annotations = this.stack
+      ._ownedConstructs()
       .map((node) => ({
         node,
         metadatas: node.node.metadata.filter(isAnnotationMetadata),
@@ -139,11 +142,45 @@ export class StackSynthesizer implements IStackSynthesizer {
 }
 
 /**
+ * The first half of synthesizing several stacks together, same order as
+ * aws-cdk: aspects for every stack first, so that anything an aspect adds or
+ * references is prepared, then prepare. The caller then validates and renders
+ * each stack with a session that has `stacksPrepared` set.
+ *
+ * @param scopePath names the app in the error when preparing never converges
+ */
+export function prepareStacks(stacks: TerraformStack[], scopePath: string) {
+  stacks.forEach((stack) => invokeStackAspects(stack));
+  stacks.forEach((stack) => stack.prepareStack());
+  // A stack's preparing resolve may create elements in stacks that were
+  // already prepared (e.g. a grant added to the principal's stack), so
+  // keep preparing every stack until none gains new elements.
+  // Visit every stack each round (no short-circuit) so the cap counts rounds.
+  for (
+    let pass = 0;
+    stacks.map((s) => s._prepareNewElements()).some(Boolean);
+    pass++
+  ) {
+    if (pass >= 100) {
+      throw prepareDidNotConverge(scopePath, 100);
+    }
+  }
+}
+
+/**
+ * Invoke aspects on everything the stack owns: its own subtree, or the
+ * subtree of its host when hosted (leaving out other stacks and hosts).
+ */
+export function invokeStackAspects(stack: TerraformStack) {
+  invokeAspects(stack._elementRoot, stack._isHosted ? stack : undefined);
+}
+
+/**
  * Invoke aspects on the given construct tree.
  *
  * originally from https://github.com/aws/aws-cdk/blob/dcae3eead0dbf9acb1ed80ba95bb104c64cb1bd7/packages/@aws-cdk/core/lib/private/synthesis.ts#L99-L137
  */
-export function invokeAspects(root: IConstruct) {
+export function invokeAspects(root: IConstruct, hostedStack?: TerraformStack) {
   const invokedByPath: { [nodePath: string]: IAspect[] } = {};
 
   let nestedAspectWarning = false;
@@ -186,6 +223,7 @@ export function invokeAspects(root: IConstruct) {
     }
 
     for (const child of construct.node.children) {
+      if (hostedStack && !hostedStack._ownsSubtreeOf(child)) continue;
       recurse(child, allAspectsHere);
     }
   }

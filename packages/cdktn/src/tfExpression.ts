@@ -13,6 +13,7 @@ import {
   quotedStringKey,
   quotedStringKeyFragment,
 } from "./hcl/quoted-string-key";
+import { crossStackReferenceWithHostedStack } from "./errors";
 
 const TERRAFORM_IDENTIFIER_REGEX = /^[_a-zA-Z][_a-zA-Z0-9]*$/;
 
@@ -356,6 +357,12 @@ class Reference extends TFExpression {
         this.element?._lockLogicalId(
           "a cross-stack reference (it names the generated cross-stack output)",
         );
+        if (this.originStack._isHosted || resolutionStack._isHosted) {
+          throw crossStackReferenceWithHostedStack(
+            this.originStack.node.path,
+            resolutionStack.node.path,
+          );
+        }
         const app = App.of(this.originStack);
         const csr = app.crossStackReference(
           this.originStack,

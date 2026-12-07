@@ -177,15 +177,19 @@ export class MigrateIds implements IAspect {
     // eslint-disable-next-line no-instanceof/no-instanceof
     if (node instanceof TerraformModule) {
       const oldId = allocateLogicalIdOldVersion(node);
-      const appManifest = App.of(node).manifest;
-      const stackManifest = appManifest.forStack(TerraformStack.of(node));
-      const stackOutdir = path.join(
-        appManifest.outdir,
-        stackManifest.workingDirectory,
-      );
+      // A hosted stack may have no App, so the output directory is only known with one.
+      const root = node.node.root;
+      let where = "in the stack's output directory";
+      if (App.isApp(root)) {
+        const stackManifest = root.manifest.forStack(TerraformStack.of(node));
+        where = `in the output directory "${path.join(
+          root.manifest.outdir,
+          stackManifest.workingDirectory,
+        )}"`;
+      }
       Annotations.of(node)
         .addWarning(`Found module with new id ${node.friendlyUniqueId}. Moving this module requires a manual state migration.
-If this module has not been moved yet, run "terraform state mv module.${oldId} module.${node.friendlyUniqueId}" in the output directory "${stackOutdir}" to migrate the existing state to its new id.
+If this module has not been moved yet, run "terraform state mv module.${oldId} module.${node.friendlyUniqueId}" ${where} to migrate the existing state to its new id.
 Refer to the following page for more information: https://cdktn.io/docs/examples-and-guides/refactoring#moving-or-renaming-modules`);
     }
   }
