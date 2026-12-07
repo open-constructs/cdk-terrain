@@ -6,6 +6,7 @@ import { version } from "../package.json";
 import { DISABLE_STACK_TRACE_IN_METADATA } from "./annotations";
 import { Manifest } from "./manifest";
 import { ISynthesisSession } from "./synthesize";
+import { invokeAspects } from "./synthesize/synthesizer";
 import { TerraformStack } from "./terraform-stack";
 import {
   appValidationFailure,
@@ -176,6 +177,9 @@ export class App extends Construct {
       }
     }
 
+    // Same order as aws-cdk: aspects for every stack first, so that anything
+    // an aspect adds or references is prepared, then prepare, validate, render.
+    stacks.forEach((stack) => invokeAspects(stack));
     stacks.forEach((stack) => stack.prepareStack());
     stacks.forEach((stack) => stack.synthesizer.synthesize(session));
 
