@@ -431,10 +431,8 @@ export function unresolved(obj: any): boolean {
 const DOUBLE_TOKEN_MARKER_BITS = 0xfdff << 16;
 
 /**
- * Number-list tokens use their own tag. 0xFBFF is aws-cdk-lib's number token
- * tag, so reusing it made aws-cdk mistake a cdktn list element for one of its
- * own tokens (and resolve it to an unrelated Lazy). The tag must differ from
- * 0xFBFF and from the scalar tag, and must not set all exponent bits (NaN).
+ * Tag of number-list tokens. It must differ from the scalar tag and from
+ * aws-cdk-lib's number token tag (0xFBFF), and must not be NaN (0xFFFF).
  */
 // tslint:disable-next-line:no-bitwise
 const DOUBLE_LIST_TOKEN_MARKER_BITS = 0xfcff << 16;
