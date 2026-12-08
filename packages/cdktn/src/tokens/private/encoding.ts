@@ -46,6 +46,38 @@ const NUMBER_TOKEN_REGEX = new RegExp(
 const ESCAPE_TOKEN_BEGIN_REGEX = /\$\{(?!TfToken\[)/g;
 const ESCAPE_TOKEN_END_REGEX = /\}/g;
 
+const ANY_TOKEN_REGEX = new RegExp(
+  `${STRING_TOKEN_REGEX.source}|${NUMBER_TOKEN_REGEX.source}`,
+  "g",
+);
+
+/**
+ * Escapes literal `${` and `%{` sequences in an object key while leaving
+ * encoded string and number token placeholders untouched.
+ */
+export function escapeLiteralTemplateKeyText(key: string): string {
+  let out = "";
+  let lastIndex = 0;
+  for (const match of key.matchAll(ANY_TOKEN_REGEX)) {
+    const idx = match.index!;
+    if (idx > lastIndex) {
+      out += key
+        .slice(lastIndex, idx)
+        .replace(/\$\{/g, () => "$${")
+        .replace(/%\{/g, () => "%%{");
+    }
+    out += match[0];
+    lastIndex = idx + match[0].length;
+  }
+  if (lastIndex < key.length) {
+    out += key
+      .slice(lastIndex)
+      .replace(/\$\{/g, () => "$${")
+      .replace(/%\{/g, () => "%%{");
+  }
+  return out;
+}
+
 /**
  * A string with markers in it that can be resolved to external values
  */
