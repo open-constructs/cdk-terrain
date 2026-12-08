@@ -533,9 +533,9 @@ export class TerraformStack extends Construct {
       deepMerge(tf, fragment);
     }
 
-    deepMerge(tf, this.rawOverrides);
+    deepMerge(tf, resolve(this, this.rawOverrides));
 
-    return resolve(this, tf);
+    return resolve(this, tf, false, true);
   }
 
   public registerOutgoingCrossStackReference(identifier: string) {
