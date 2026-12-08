@@ -430,8 +430,12 @@ export function unresolved(obj: any): boolean {
 // tslint:disable-next-line:no-bitwise
 const DOUBLE_TOKEN_MARKER_BITS = 0xfdff << 16;
 
+/**
+ * Tag of number-list tokens. It must differ from the scalar tag and from
+ * aws-cdk-lib's number token tag (0xFBFF), and must not be NaN (0xFFFF).
+ */
 // tslint:disable-next-line:no-bitwise
-const DOUBLE_LIST_TOKEN_MARKER_BITS = 0xfbff << 16;
+const DOUBLE_LIST_TOKEN_MARKER_BITS = 0xfcff << 16;
 
 /**
  * Highest encodable number

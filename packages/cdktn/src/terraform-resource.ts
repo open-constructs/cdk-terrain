@@ -7,11 +7,12 @@ import { TerraformProvider } from "./terraform-provider";
 import {
   keysToSnakeCase,
   deepMerge,
+  dependsOnToTerraform,
   processDynamicAttributes,
   processDynamicAttributesForHcl,
 } from "./util";
 import { ITerraformDependable } from "./terraform-dependable";
-import { ref, dependable } from "./tfExpression";
+import { ref, dependable, indexAccess } from "./tfExpression";
 import { IResolvable, IResolveContext } from "./tokens/resolvable";
 import { captureCreationStack } from "./tokens/private/stack-trace";
 import { ProviderFeature } from "./provider-feature-constraints";
@@ -234,6 +235,16 @@ export class TerraformResource
     return Token.asAnyMap(this.interpolationForAttribute(terraformAttribute));
   }
 
+  /**
+   * Adds a dependency on another element, rendered in `depends_on` after the
+   * existing entries of `dependsOn`.
+   *
+   * @experimental
+   */
+  public addDependsOn(dependency: ITerraformDependable): void {
+    this.dependsOn = [...(this.dependsOn ?? []), dependable(dependency)];
+  }
+
   public get terraformMetaArguments(): { [name: string]: any } {
     assert(
       !this.forEach || typeof this.count === "undefined",
@@ -241,7 +252,7 @@ export class TerraformResource
     );
 
     return {
-      dependsOn: this.dependsOn,
+      dependsOn: dependsOnToTerraform(this.node.path, this.dependsOn),
       count: TerraformCount.isTerraformCount(this.count)
         ? this.count.toTerraform()
         : this.count,
@@ -481,6 +492,22 @@ export class TerraformResource
     );
   }
 
+  /**
+   * Address of one instance of this resource when it was created with `forEach`
+   * or `count`, usable wherever an `fqn` is, e.g. to reach an attribute of that
+   * instance with `Fn.lookupNested(res.instanceFqn("key"), ["attr"])`, which
+   * renders `type.id["key"].attr`. `Fn.lookupNested(res.fqn, ["key", "attr"])`
+   * would render `type.id.key.attr`, which Terraform rejects for `for_each`.
+   *
+   * @param key the `for_each` key (string) or `count` index (number); may be a
+   * token, in which case it renders as `type.id[<expression>]`
+   *
+   * @experimental
+   */
+  public instanceFqn(key: string | number): string {
+    return Token.asString(indexAccess(this, key));
+  }
+
   public importFrom(id: string, provider?: TerraformProvider) {
     if (!this._imported) {
       this.node.addValidation(
@@ -516,11 +543,12 @@ export class TerraformResource
         resourceToMoveTo.terraformResourceType,
       );
     }
-    const to = index
-      ? typeof index === "string"
-        ? `${this.terraformResourceType}.${resourceToMoveTo.friendlyUniqueId}["${index}"]`
-        : `${this.terraformResourceType}.${resourceToMoveTo.friendlyUniqueId}[${index}]`
-      : `${this.terraformResourceType}.${resourceToMoveTo.friendlyUniqueId}`;
+    const to =
+      index !== undefined
+        ? typeof index === "string"
+          ? `${this.terraformResourceType}.${resourceToMoveTo.friendlyUniqueId}["${index}"]`
+          : `${this.terraformResourceType}.${resourceToMoveTo.friendlyUniqueId}[${index}]`
+        : `${this.terraformResourceType}.${resourceToMoveTo.friendlyUniqueId}`;
     const from = `${this.terraformResourceType}.${this.friendlyUniqueId}`;
     return { to, from };
   }

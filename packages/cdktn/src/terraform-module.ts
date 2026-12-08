@@ -3,7 +3,7 @@
 import { Construct } from "constructs";
 import { TerraformElement } from "./terraform-element";
 import { TerraformProvider } from "./terraform-provider";
-import { deepMerge } from "./util";
+import { deepMerge, dependsOnToTerraform } from "./util";
 import { ITerraformDependable } from "./terraform-dependable";
 import { Token } from "./tokens";
 import { ref, dependable } from "./tfExpression";
@@ -117,6 +117,16 @@ export abstract class TerraformModule
     this.validateIfProvidersHaveUniqueKeys();
   }
 
+  /**
+   * Adds a dependency on another element, rendered in `depends_on` after the
+   * existing entries of `dependsOn`.
+   *
+   * @experimental
+   */
+  public addDependsOn(dependency: ITerraformDependable): void {
+    this.dependsOn = [...(this.dependsOn ?? []), dependable(dependency)];
+  }
+
   public toHclTerraform(): any {
     this.onSynth();
     const attributes = deepMerge(
@@ -152,7 +162,7 @@ export abstract class TerraformModule
 
         depends_on: this.dependsOn
           ? {
-              value: this.dependsOn,
+              value: dependsOnToTerraform(this.node.path, this.dependsOn),
               type: "list",
               isBlock: false,
               storageClassType: "string",
@@ -191,7 +201,7 @@ export abstract class TerraformModule
             };
           }
         }, {}),
-        depends_on: this.dependsOn,
+        depends_on: dependsOnToTerraform(this.node.path, this.dependsOn),
         for_each: this.forEach?._getForEachExpression(),
       },
       this.rawOverrides,
