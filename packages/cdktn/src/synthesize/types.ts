@@ -29,11 +29,11 @@ export interface ISynthesisSession {
 
   /**
    * Whether every stack that will be synthesized in this session already
-   * had `prepareStack()` run against it, for ALL of those stacks, before
+   * had its aspects invoked and then `prepareStack()` run against it, for ALL of those stacks, before
    * any of their synthesizers are invoked.
    *
-   * `App.synth()` sets this to `true`: it calls `prepareStack()` on every
-   * stack up front, so resolve-discovered provider-feature usage (see
+   * `App.synth()` sets this to `true`: it invokes aspects and then calls
+   * `prepareStack()` on every stack up front, so resolve-discovered provider-feature usage (see
    * `TerraformElement._registerResolveDiscoveredProviderFeatureUsage`) and
    * Terraform-function usage are visible across ALL of an App's stacks
    * before ANY of them run validations - a cross-stack reference in stack B
@@ -42,7 +42,7 @@ export interface ISynthesisSession {
    *
    * Left unset (or `false`) by sessions built outside `App.synth()` (a
    * `StackSynthesizer` driven directly). `StackSynthesizer.synthesize()`
-   * then runs `prepareStack()` itself before validating, so those entry
+   * then invokes aspects and runs `prepareStack()` itself before validating, so those entry
    * points still discover current-pass usage instead of silently skipping
    * the validations that depend on it - at the cost of only ever seeing
    * that one stack's own usage, since no sibling-stack preparation happened

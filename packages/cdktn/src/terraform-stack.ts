@@ -1,6 +1,7 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
-import { Construct, IConstruct, Node } from "constructs";
+import { version } from "../package.json";
+import { Construct, ConstructOrder, IConstruct, Node } from "constructs";
 import { resolve } from "./_tokens";
 
 import { TerraformElement } from "./terraform-element";
@@ -15,6 +16,7 @@ import { IStackSynthesizer } from "./synthesize/types";
 import { StackSynthesizer } from "./synthesize/synthesizer";
 
 const STACK_SYMBOL = Symbol.for("cdktf/TerraformStack");
+const STACK_HOST_SYMBOL = Symbol.for("cdktn/TerraformStackHost");
 import {
   ValidateFunctionVersionSupport,
   ValidateProviderFunctionTargetSupport,
@@ -39,11 +41,14 @@ import {
   cleanForMetadata,
 } from "./hcl/render";
 import {
+  hostedStackAlreadyAttached,
+  hostedStackInvalidHost,
   noStackForConstruct,
   stackContainsDisallowedChar,
   stackHasCircularDependency,
   stackIdContainsWhitespace,
   stackValidationFailure,
+  prepareDidNotConverge,
 } from "./errors";
 
 type StackIdentifier = string;
@@ -86,7 +91,11 @@ function throwIfIdContainsWhitespace(str: string): void {
  */
 export class TerraformStack extends Construct {
   private readonly rawOverrides: any = {};
-  private readonly cdktfVersion: string;
+  private cdktfVersion: string;
+  /**
+   * The foreign construct this stack is hosted by, if any. See `attachToHost`.
+   */
+  private _host?: IConstruct;
   private crossStackOutputs: Record<StackIdentifier, TerraformOutput> = {};
   private crossStackDataSources: Record<StackIdentifier, TerraformRemoteState> =
     {};
@@ -193,6 +202,137 @@ export class TerraformStack extends Construct {
     return Array.from(this._usedProviderFunctions);
   }
 
+  /**
+   * Hosts `stack` in a construct tree that is not owned by a cdktn `App`, for
+   * example an aws-cdk `App` or `Stack`.
+   *
+   * After attaching, `TerraformStack.of(construct)` resolves to `stack` for
+   * every construct under `host`, and `stack` collects its elements from the
+   * whole host subtree instead of only from its own subtree: elements created
+   * anywhere under `host` belong to it, except those under another
+   * `TerraformStack` or another host. Logical ids of elements outside the
+   * stack's own subtree, and of the stack itself, are derived from their path
+   * relative to `host`, so they cannot collide.
+   *
+   * Context normally set by the cdktn `App` is not available in a foreign
+   * tree: the stack's `cdktfVersion` defaults to the cdktn version unless the
+   * tree sets the `cdktfVersion` context key. Other keys (`targetVersions`,
+   * `cdktfJsonPath`, ...) keep their documented defaults when unset, and can
+   * be set with `node.setContext` on the host or its ancestors.
+   *
+   * Aspects added to the host or to constructs under it are invoked on the
+   * hosted elements. Aspects added above the host are not inherited, and
+   * cross-stack references to or from a hosted stack are not supported yet.
+   *
+   * The stack must be a strict descendant of `host`, and `host` must not be
+   * inside another TerraformStack. A host holds one stack.
+   *
+   * Exists for embedding a TerraformStack in other CDK construct trees, drive
+   * its synthesis with `HostedSynthesis.synth`.
+   *
+   * @experimental
+   * @returns the stack, for chaining
+   */
+  public static attachToHost(
+    host: IConstruct,
+    stack: TerraformStack,
+  ): TerraformStack {
+    if (
+      TerraformStack.isStack(host) ||
+      !stack.node.scopes.includes(host as Construct) ||
+      host.node.scopes.some((s) => s !== host && TerraformStack.isStack(s))
+    ) {
+      throw hostedStackInvalidHost(stack.node.path, host.node.path);
+    }
+    const existing = (host as any)[STACK_HOST_SYMBOL] as
+      TerraformStack | undefined;
+    if (existing) {
+      throw hostedStackAlreadyAttached(
+        `The host '${host.node.path}'`,
+        existing.node.path,
+      );
+    }
+    if (stack._host) {
+      throw hostedStackAlreadyAttached(
+        `The stack '${stack.node.path}'`,
+        stack._host.node.path,
+      );
+    }
+    // The cdktn App sets this context key, a foreign tree has no such App.
+    // A value the foreign tree provides itself wins.
+    stack.cdktfVersion ??= version;
+    Object.defineProperty(host, STACK_HOST_SYMBOL, { value: stack });
+    stack._host = host;
+    return stack;
+  }
+
+  /**
+   * Whether `x` is a host of a TerraformStack, see `attachToHost`.
+   *
+   * @internal
+   */
+  public static _isHost(x: any): boolean {
+    return x !== null && typeof x === "object" && STACK_HOST_SYMBOL in x;
+  }
+
+  /**
+   * Whether this stack is hosted by a foreign construct, see `attachToHost`.
+   *
+   * @internal
+   */
+  public get _isHosted(): boolean {
+    return this._host !== undefined;
+  }
+
+  /**
+   * The root of the subtree this stack collects its elements from: the host
+   * when hosted, otherwise the stack itself.
+   *
+   * @internal
+   */
+  public get _elementRoot(): IConstruct {
+    return this._host ?? this;
+  }
+
+  /**
+   * The constructs this stack owns, in tree order: the whole subtree of the
+   * stack, or of its host when hosted. A hosted stack leaves out the subtrees
+   * of other stacks and other hosts, as `terraformElements` does.
+   *
+   * @internal
+   */
+  public _ownedConstructs(
+    order: ConstructOrder = ConstructOrder.PREORDER,
+  ): IConstruct[] {
+    if (!this._host) {
+      return this.node.findAll(order);
+    }
+    const found: IConstruct[] = [];
+    const visit = (c: IConstruct) => {
+      if (order === ConstructOrder.PREORDER) found.push(c);
+      for (const child of c.node.children) {
+        if (!this._ownsSubtreeOf(child)) continue;
+        visit(child);
+      }
+      if (order === ConstructOrder.POSTORDER) found.push(c);
+    };
+    visit(this._host);
+    return found;
+  }
+
+  /**
+   * Whether a hosted stack's traversal may descend into `child`: not into
+   * another stack nor another host.
+   *
+   * @internal
+   */
+  public _ownsSubtreeOf(child: IConstruct): boolean {
+    return (
+      child === this ||
+      !(TerraformStack.isStack(child) || TerraformStack._isHost(child))
+    );
+  }
+
   public static of(construct: IConstruct): TerraformStack {
     return _lookup(construct);
 
@@ -204,6 +344,11 @@ export class TerraformStack extends Construct {
     function _lookup(c: IConstruct): TerraformStack {
       if (TerraformStack.isStack(c)) {
         return c;
+      }
+
+      const hosted = (c as any)[STACK_HOST_SYMBOL];
+      if (hosted) {
+        return hosted;
       }
 
       const node = c.node;
@@ -227,6 +372,10 @@ export class TerraformStack extends Construct {
   private findAll<T extends IConstruct>(
     predicate: (node: unknown) => node is T,
   ): T[] {
+    if (this._host) {
+      return this._ownedConstructs().filter(predicate);
+    }
+
     const items: T[] = [];
 
     const visit = async (node: IConstruct) => {
@@ -287,12 +436,42 @@ export class TerraformStack extends Construct {
   public _runPreparingResolve() {
     this._usedFunctions.clear();
     this._usedProviderFunctions.clear();
-    terraformElements(this).forEach((e) =>
-      e._resetResolveDiscoveredProviderFeatureUsage(),
-    );
-    terraformElements(this).forEach((e) =>
-      resolve(this, e.toTerraform(), true),
-    );
+    this._preparedElements.clear();
+    this._prepareNewElements();
+  }
+
+  /**
+   * Elements already given their preparing resolve in the current pass.
+   * Lets `App.synth` re-enter a stack that gained elements from another
+   * stack's preparing resolve.
+   */
+  private readonly _preparedElements = new Set<TerraformElement>();
+
+  /**
+   * Fixpoint: an element's preparing resolve may create further elements
+   * (cross-stack outputs, children made in toTerraform(), elements in other
+   * stacks). Those get their own preparing resolve, until a pass creates
+   * nothing new.
+   *
+   * @internal
+   */
+  public _prepareNewElements(): boolean {
+    let didWork = false;
+    for (let pass = 0; ; pass++) {
+      const pending = terraformElements(this).filter(
+        (e) => !this._preparedElements.has(e),
+      );
+      if (pending.length === 0) return didWork;
+      if (pass >= MAX_PREPARE_PASSES) {
+        throw prepareDidNotConverge(this.node.path, MAX_PREPARE_PASSES);
+      }
+      didWork = true;
+      pending.forEach((e) => {
+        this._preparedElements.add(e);
+        e._resetResolveDiscoveredProviderFeatureUsage();
+      });
+      pending.forEach((e) => resolve(this, e.toTerraform(), true));
+    }
   }
 
   public addOverride(path: string, value: any) {
@@ -339,7 +518,9 @@ export class TerraformStack extends Construct {
       ? tfElement.cdktfStack
       : this;
 
-    const stackIndex = node.scopes.indexOf(stack);
+    // A hosted stack names every element relative to its host, so an element
+    // inside the stack can never collide with a sibling outside of it.
+    const stackIndex = node.scopes.indexOf((stack._host ?? stack) as Construct);
 
     const components = node.scopes.slice(stackIndex + 1).map((c) => c.node.id);
     return components.length > 0 ? makeUniqueId(components) : "";
@@ -365,7 +546,9 @@ export class TerraformStack extends Construct {
         : {}),
     };
 
-    const elements = terraformElements(this);
+    const { elements, fragments } = renderUntilStable(this, (e) =>
+      resolve(this, e.toHclTerraform()),
+    );
 
     const metadatas = elements.map((e) => resolve(this, e.toMetadata()));
     for (const meta of metadatas) {
@@ -391,7 +574,6 @@ export class TerraformStack extends Construct {
     }, {});
 
     const tf = {};
-    const fragments = elements.map((e) => resolve(this, e.toHclTerraform()));
     const locals: { locals?: any } = {};
 
     const tfMeta = {
@@ -501,7 +683,11 @@ export class TerraformStack extends Construct {
         : {}),
     };
 
-    const elements = terraformElements(this);
+    // Render first: rendering an element may still create elements, and the
+    // metadata below must cover them too.
+    const { elements, fragments } = renderUntilStable(this, (e) =>
+      resolve(this, e.toTerraform()),
+    );
 
     const metadatas = elements.map((e) => resolve(this, e.toMetadata()));
     for (const meta of metadatas) {
@@ -528,7 +714,6 @@ export class TerraformStack extends Construct {
 
     (tf as any)["//"] = { metadata, outputs };
 
-    const fragments = elements.map((e) => resolve(this, e.toTerraform()));
     for (const fragment of fragments) {
       deepMerge(tf, fragment);
     }
@@ -597,12 +782,14 @@ export class TerraformStack extends Construct {
    * Run all validations on the stack.
    */
   public runAllValidations() {
-    const errors: { message: string; source: IConstruct }[] = this.node
-      .findAll()
-      .map((node) =>
-        node.node.validate().map((error) => ({ message: error, source: node })),
-      )
-      .reduce((prev, curr) => [...prev, ...curr], []);
+    const errors: { message: string; source: IConstruct }[] =
+      this._ownedConstructs()
+        .map((node) =>
+          node.node
+            .validate()
+            .map((error) => ({ message: error, source: node })),
+        )
+        .reduce((prev, curr) => [...prev, ...curr], []);
     if (errors.length > 0) {
       const errorList = errors
         .map((e) => `[${e.source.node.path}] ${e.message}`)
@@ -622,13 +809,43 @@ export class TerraformStack extends Construct {
 }
 
 /**
+ * Upper bound for fixpoint passes over a stack's elements. Each pass only
+ * handles elements created by the previous one, so hitting this means
+ * elements keep creating more elements forever.
+ */
+const MAX_PREPARE_PASSES = 100;
+
+/**
+ * Renders every element of the stack, then renders the elements created while
+ * rendering, until a pass creates nothing new. Returns the final elements in
+ * tree order with their fragment.
+ */
+function renderUntilStable(
+  stack: TerraformStack,
+  render: (e: TerraformElement) => any,
+): { elements: TerraformElement[]; fragments: any[] } {
+  const rendered = new Map<TerraformElement, any>();
+  for (let pass = 0; ; pass++) {
+    const pending = terraformElements(stack).filter((e) => !rendered.has(e));
+    if (pending.length === 0) break;
+    if (pass >= MAX_PREPARE_PASSES) {
+      throw prepareDidNotConverge(stack.node.path, MAX_PREPARE_PASSES);
+    }
+    pending.forEach((e) => rendered.set(e, render(e)));
+  }
+  const elements = terraformElements(stack);
+  return { elements, fragments: elements.map((e) => rendered.get(e)) };
+}
+
+/**
  * Collects the TerraformElements in a construct subtree, not descending into nested stacks
  * @param node Root of the subtree to search
  * @param into Array the found elements are appended to
  * @returns The array of collected elements
  */
 function terraformElements(
-  node: IConstruct,
+  stack: TerraformStack,
+  node: IConstruct = stack._elementRoot,
   into: TerraformElement[] = [],
 ): TerraformElement[] {
   if (TerraformElement.isTerraformElement(node)) {
@@ -636,12 +853,12 @@ function terraformElements(
   }
 
   for (const child of node.node.children) {
-    // Don't recurse into a substack
-    if (TerraformStack.isStack(child)) {
+    // Don't recurse into a substack or another stack's host
+    if (!stack._ownsSubtreeOf(child)) {
       continue;
     }
 
-    terraformElements(child, into);
+    terraformElements(stack, child, into);
   }
 
   return into;

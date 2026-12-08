@@ -6,6 +6,7 @@ import { version } from "../package.json";
 import { DISABLE_STACK_TRACE_IN_METADATA } from "./annotations";
 import { Manifest } from "./manifest";
 import { ISynthesisSession } from "./synthesize";
+import { prepareStacks } from "./synthesize/synthesizer";
 import { TerraformStack } from "./terraform-stack";
 import {
   appValidationFailure,
@@ -176,7 +177,7 @@ export class App extends Construct {
       }
     }
 
-    stacks.forEach((stack) => stack.prepareStack());
+    prepareStacks(stacks, this.node.path);
     stacks.forEach((stack) => stack.synthesizer.synthesize(session));
 
     if (!this.skipValidation) {

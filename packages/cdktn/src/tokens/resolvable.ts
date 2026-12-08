@@ -275,3 +275,52 @@ export class DefaultTokenResolver implements ITokenResolver {
     return fragments.mapTokens(context).firstValue;
   }
 }
+
+/**
+ * Lets cdktn resolve tokens that were created by another token system, for
+ * example the tokens of aws-cdk-lib when both libraries share one construct
+ * tree.
+ *
+ * `claimsString`, `claimsNumber` and `claimsList` must be cheap, side effect
+ * free predicates that return true only for values holding a marker of the
+ * foreign system. `resolve` translates a claimed value into a value cdktn can
+ * resolve itself (a cdktn token, or a string mixing cdktn tokens and
+ * literals), which cdktn then resolves as usual. Literal text of a claimed
+ * string must be preserved. Returning the claimed value unchanged is allowed;
+ * it is then left as is.
+ *
+ * `resolve` must be stable: for the same foreign token it must return the same
+ * cdktn token object on every call, across resolve passes (memoize it).
+ * Cross-stack references are recorded on the token instance during the
+ * preparing pass; a resolver returning a fresh token each time silently
+ * renders the local address instead of the remote state reference. A
+ * translation that is itself still claimed is translated again, until the
+ * resolve depth limit throws a circular reference error.
+ *
+ * @experimental
+ */
+export interface IForeignTokenResolver {
+  /**
+   * Whether the string contains foreign token markers.
+   */
+  claimsString(value: string): boolean;
+
+  /**
+   * Whether the number is an encoded foreign token.
+   */
+  claimsNumber(value: number): boolean;
+
+  /**
+   * Whether the list (of strings or numbers) is, or contains, an encoded
+   * foreign list token.
+   */
+  claimsList(value: any[]): boolean;
+
+  /**
+   * Translate a claimed string, number or list into a cdktn value.
+   *
+   * @param value a value for which the matching `claims*` method returned true
+   * @param context the context in which the value is being resolved
+   */
+  resolve(value: any, context: IResolveContext): any;
+}
