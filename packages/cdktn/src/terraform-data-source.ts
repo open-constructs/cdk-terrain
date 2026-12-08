@@ -18,7 +18,7 @@ import {
   processDynamicAttributesForHcl,
 } from "./util";
 import { ITerraformDependable } from "./terraform-dependable";
-import { ref, dependable } from "./tfExpression";
+import { ref, dependable, indexAccess } from "./tfExpression";
 import { IInterpolatingParent } from "./terraform-addressable";
 import { ITerraformIterator } from "./terraform-iterator";
 import { TerraformCount } from "./terraform-count";
@@ -198,5 +198,21 @@ export class TerraformDataSource
       }.${terraformAttribute}`,
       this.cdktfStack,
     );
+  }
+
+  /**
+   * Address of one instance of this data source when it was created with `forEach`
+   * or `count`, usable wherever an `fqn` is, e.g. to reach an attribute of that
+   * instance with `Fn.lookupNested(res.instanceFqn("key"), ["attr"])`, which
+   * renders `data.type.id["key"].attr`. `Fn.lookupNested(res.fqn, ["key", "attr"])`
+   * would render `data.type.id.key.attr`, which Terraform rejects for `for_each`.
+   *
+   * @param key the `for_each` key (string) or `count` index (number); may be a
+   * token, in which case it renders as `data.type.id[<expression>]`
+   *
+   * @experimental
+   */
+  public instanceFqn(key: string | number): string {
+    return Token.asString(indexAccess(this, key));
   }
 }
