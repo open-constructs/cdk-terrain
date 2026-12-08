@@ -1,11 +1,31 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
 import {
+  dependsOnEntryNotAString,
   sourceOrTargetNotAnObject,
   targetNotResolvableWithOverrides,
 } from "./errors";
 import { TerraformDynamicBlock } from "./terraform-dynamic-block";
 import { Tokenization } from "./tokens/token";
+
+/**
+ * Returns `dependsOn` for rendering as `depends_on`, rejecting an entry that
+ * is neither a string nor a token (e.g. a construct assigned to the
+ * string-typed property), which would otherwise be walked as an object tree.
+ */
+export function dependsOnToTerraform(
+  elementPath: string,
+  dependsOn: string[] | undefined,
+): string[] | undefined {
+  if (Array.isArray(dependsOn)) {
+    dependsOn.forEach((entry, index) => {
+      if (typeof entry !== "string" && !Tokenization.isResolvable(entry)) {
+        throw dependsOnEntryNotAString(elementPath, index, entry);
+      }
+    });
+  }
+  return dependsOn;
+}
 
 /**
  * Merges `source` into `target`, overriding any existing values.

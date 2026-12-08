@@ -558,13 +558,72 @@ test("rawString escapes correctly", () => {
   const str = Testing.synth(stack);
   const json = JSON.parse(str);
 
-  const bslsh = `\\`; // a single backslash
   expect(json.locals.test).toHaveProperty("default", "abc");
   expect(json.locals.test).toHaveProperty("plain", "abc");
   expect(json.locals.test).toHaveProperty("infn", '${base64encode("abc")}');
-  expect(json.locals.test).toHaveProperty("quotes", `${bslsh}"`);
-  expect(json.locals.test).toHaveProperty("doublequotes", `${bslsh}"${bslsh}"`);
+  expect(json.locals.test).toHaveProperty("quotes", `"`);
+  expect(json.locals.test).toHaveProperty("doublequotes", `""`);
   expect(json.locals.test).toHaveProperty("template", "$${TEMPLATE}");
+});
+
+// The expected values are the Terraform JSON strings that `terraform console`
+// (1.7.5) evaluates back to exactly `text` (or `text|REF`): a plain attribute
+// is a template, so only `${`/`%{` are escaped; inside an expression the text
+// is an HCL quoted string literal, which also escapes `\`, `"` and control
+// characters.
+describe("Fn.rawString renders text that Terraform reads back verbatim", () => {
+  const text =
+    'q"uote back\\slash nl\nend tab\t bell\b $' +
+    "{notatoken} %{ if true }d%{ endif } $$" +
+    "{pre} %%{x}";
+  const asTemplate =
+    'q"uote back\\slash nl\nend tab\t bell\b $$' +
+    "{notatoken} %%{ if true }d%%{ endif } $$$" +
+    "{pre} %%%{x}";
+  const asLiteral =
+    '"q\\"uote back\\\\slash nl\\nend tab\\t bell\\u0008 $$' +
+    "{notatoken} %%{ if true }d%%{ endif } $$$" +
+    '{pre} %%%{x}"';
+
+  function synthLocal(build: (ref: string) => any) {
+    const stack = new TerraformStack(Testing.app(), "test");
+    const ref = new TerraformLocal(stack, "r", "REF");
+    new TerraformLocal(stack, "test", build(ref.asString));
+    return JSON.parse(Testing.synth(stack)).locals.test;
+  }
+
+  it.each([
+    ["a plain attribute", () => Fn.rawString(text), asTemplate],
+    [
+      "a Fn.join argument",
+      () => Fn.join("", [Fn.rawString(text)]),
+      '${join("", [' + asLiteral + "])}",
+    ],
+    [
+      "a function argument",
+      () => Fn.lower(Fn.rawString(text)),
+      "${lower(" + asLiteral + ")}",
+    ],
+    [
+      "a jsonencode value",
+      () => Fn.jsonencode({ t: Fn.rawString(text) }),
+      '${jsonencode({"t" = ' + asLiteral + "})}",
+    ],
+  ])("in %s", (_, build, expected) => {
+    expect(synthLocal(build)).toEqual(expected);
+  });
+
+  it("concatenated with a reference in a plain attribute", () => {
+    expect(synthLocal((ref) => Fn.rawString(text) + "|" + ref)).toEqual(
+      asTemplate + "|${local.r}",
+    );
+  });
+
+  it("concatenated with a reference inside a function argument", () => {
+    expect(
+      synthLocal((ref) => Fn.lower(Fn.rawString(text) + "|" + ref)),
+    ).toEqual('${lower("${' + asLiteral + '}|${local.r}")}');
+  });
 });
 
 test("tomap does not destroy incoming ref", () => {

@@ -16,6 +16,20 @@ import {
 const TERRAFORM_IDENTIFIER_REGEX = /^[_a-zA-Z][_a-zA-Z0-9]*$/;
 
 /**
+ * True when the string is exactly one token with no literal text around it.
+ * @param str The string to inspect
+ * @returns Whether the string is a single token
+ */
+function isSingleToken(str: string): boolean {
+  const tokenList = Tokenization.reverseString(str);
+  return (
+    tokenList.literals.length === 0 &&
+    tokenList.escapes.length === 0 &&
+    tokenList.tokens.length + tokenList.intrinsic.length === 1
+  );
+}
+
+/**
  * Base class for Terraform expression tokens, with helpers that render resolved arguments as Terraform syntax.
  */
 class TFExpression extends Intrinsic implements IResolvable {
@@ -143,17 +157,12 @@ class TFExpression extends Intrinsic implements IResolvable {
   // escapes a literal fragment for use as a Terraform *value* (only `\n` and
   // `${`) rather than as a quoted-string *key* (which also needs quotes and
   // backslashes escaped).
-  private resolveTokenKey(context: IResolveContext, key: string): string {
+  protected resolveTokenKey(context: IResolveContext, key: string): string {
     const tokenList = Tokenization.reverseString(key);
-    const numberOfTokens = tokenList.tokens.length + tokenList.intrinsic.length;
 
     // A key that is only a token (no literal fragments) is a bare reference
     // expression, not a quoted string - e.g. `(resource.id) = "v"`.
-    if (
-      tokenList.literals.length === 0 &&
-      tokenList.escapes.length === 0 &&
-      numberOfTokens === 1
-    ) {
+    if (isSingleToken(key)) {
       return context.resolve(key);
     }
 
@@ -195,7 +204,8 @@ class TFExpression extends Intrinsic implements IResolvable {
   protected escapeString(str: string) {
     return str
       .replace(/\n/g, "\\n") // escape newlines
-      .replace(/\${/g, "$$${"); // escape ${ to $${
+      .replace(/\${/g, "$$${") // escape ${ to $${
+      .replace(/(?<!%)%\{/g, () => "%%{"); // escape %{ to %%{, leaving an already escaped %%{ alone
   }
 
   private resolveString(str: string, resolvedArg: any) {
@@ -261,7 +271,9 @@ class TFExpression extends Intrinsic implements IResolvable {
 }
 
 /**
- * Expression that renders a literal string with newlines, `${` sequences and double quotes escaped.
+ * Expression that renders a string as literal text: `${` and `%{` are escaped
+ * so Terraform does not read them as a template, and inside an expression the
+ * text is also escaped as an HCL quoted string literal.
  */
 class RawString extends TFExpression {
   constructor(private readonly str: string) {
@@ -269,12 +281,19 @@ class RawString extends TFExpression {
   }
 
   public resolve(context: IResolveContext) {
-    const qts = context.suppressBraces ? `"` : ``;
-    return `${qts}${this.escapeString(this.str).replace(/"/g, '\\"')}${qts}`;
-  }
-
-  public toString() {
-    return this.str;
+    // rawString is literal text by contract, so %{ is escaped even when it
+    // already reads %%{ (like ${ becomes $${ and $${ becomes $$${).
+    const template = (s: string) =>
+      s.replace(/\$\{/g, () => "$${").replace(/%\{/g, () => "%%{");
+    // Outside an expression the value is a JSON string, which Terraform reads
+    // as a template: the JSON serializer handles quotes and control characters.
+    if (!context.suppressBraces) {
+      return template(this.str);
+    }
+    // Inside an expression it is an HCL quoted string literal: the same
+    // escaping as a quoted object key (quotes, backslashes, control characters,
+    // and ${ and %{ unconditionally).
+    return quotedStringKey(this.str);
   }
 }
 
@@ -430,6 +449,72 @@ class PropertyAccess extends TFExpression {
  */
 export function propertyAccess(target: Expression, args: Expression[]) {
   return new PropertyAccess(target, args) as IResolvable;
+}
+
+/**
+ * Index access on an instance-expanded (`for_each`/`count`) address, always
+ * rendered in bracket form: `res["key"]`, `res[0]` or `res[<expression>]`.
+ * PropertyAccess renders identifier-like strings and plain numbers as
+ * `.key`/`.0`, which Terraform rejects for a `for_each` resource.
+ */
+class IndexAccess extends TFExpression {
+  constructor(
+    private target: Expression,
+    private key: Expression,
+  ) {
+    super({ target, key });
+  }
+
+  // A lone token may resolve to an expression (`${var.k}`, used bare) or to a
+  // plain literal (a Lazy producing "k"), which must be quoted.
+  private singleTokenKey(context: IResolveContext, key: string): string {
+    context.suppressBraces = false;
+    const resolved = context.resolve(key);
+    context.suppressBraces = true;
+    if (typeof resolved !== "string") {
+      return this.resolveArg(context, key);
+    }
+    const whole = /^\$\{([^]*)\}$/.exec(resolved);
+    if (whole && !whole[1].includes("${")) {
+      return whole[1];
+    }
+    return quotedStringKey(resolved, true);
+  }
+
+  public resolve(context: IResolveContext): string {
+    const suppressBraces = context.suppressBraces;
+    context.suppressBraces = true;
+
+    const targetExpr =
+      Construct.isConstruct(this.target) && "fqn" in this.target
+        ? this.target.fqn
+        : this.resolveArg(context, this.target);
+    // A literal key is a quoted-string literal; a key mixing literals and
+    // tokens is split into fragments so a literal `${` stays escaped.
+    let key: string;
+    if (typeof this.key === "string" && !Token.isUnresolved(this.key)) {
+      key = quotedStringKey(this.key);
+    } else if (typeof this.key === "string" && isSingleToken(this.key)) {
+      key = this.singleTokenKey(context, this.key);
+    } else if (typeof this.key === "string") {
+      key = this.resolveTokenKey(context, this.key);
+    } else {
+      key = this.resolveArg(context, this.key);
+    }
+    const expr = `${targetExpr}[${key}]`;
+
+    return suppressBraces ? expr : `\${${expr}}`;
+  }
+}
+
+/**
+ * Creates an index access expression like `aws_x.y["key"]` or `aws_x.y[0]`
+ * @param target The instance-expanded address to index
+ * @param key The instance key: a string, a number or an expression
+ * @returns A resolvable that renders the index access
+ */
+export function indexAccess(target: Expression, key: Expression) {
+  return new IndexAccess(target, key) as IResolvable;
 }
 
 /**
