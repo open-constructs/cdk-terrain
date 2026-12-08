@@ -690,3 +690,12 @@ export const terraformModuleHasChildren = (pathName: string) => {
     `Trying to add children to a TerraformModule at '${pathName}'. TerraformModules cannot have children, if you want to group resources or constructs in general together please use the Constructs class instead. See https://cdktn.io/docs/concepts/constructs for more details.`,
   );
 };
+
+export const dependsOnEntryNotAString = (
+  elementPath: string,
+  index: number,
+  entry: unknown,
+) =>
+  new Error(
+    `The dependsOn of '${elementPath}' has an entry at index ${index} that is not a string (${entry === null ? "null" : typeof entry}). dependsOn holds Terraform addresses such as "aws_s3_bucket.example"; to depend on a construct, call addDependsOn(construct) or pass it in the dependsOn of the constructor config.`,
+  );
