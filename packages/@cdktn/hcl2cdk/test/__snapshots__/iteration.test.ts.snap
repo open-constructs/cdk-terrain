@@ -452,7 +452,12 @@ class MyConvertedCode extends TerraformStack {
         ],
         type: VariableType.list(
           VariableType.object({
-            resource_access: VariableType.ANY,
+            resource_access: VariableType.list(
+              VariableType.object({
+                id: VariableType.STRING,
+                type: VariableType.STRING,
+              })
+            ),
             resource_app_id: VariableType.STRING,
           })
         ),
