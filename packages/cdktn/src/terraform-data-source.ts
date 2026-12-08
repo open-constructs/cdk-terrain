@@ -14,6 +14,7 @@ import {
 import {
   keysToSnakeCase,
   deepMerge,
+  dependsOnToTerraform,
   processDynamicAttributes,
   processDynamicAttributesForHcl,
 } from "./util";
@@ -112,6 +113,16 @@ export class TerraformDataSource
     return Token.asAnyMap(this.interpolationForAttribute(terraformAttribute));
   }
 
+  /**
+   * Adds a dependency on another element, rendered in `depends_on` after the
+   * existing entries of `dependsOn`.
+   *
+   * @experimental
+   */
+  public addDependsOn(dependency: ITerraformDependable): void {
+    this.dependsOn = [...(this.dependsOn ?? []), dependable(dependency)];
+  }
+
   public get terraformMetaArguments(): { [name: string]: any } {
     assert(
       !this.forEach || typeof this.count === "undefined",
@@ -119,7 +130,7 @@ export class TerraformDataSource
     );
 
     return {
-      dependsOn: this.dependsOn,
+      dependsOn: dependsOnToTerraform(this.node.path, this.dependsOn),
       count: TerraformCount.isTerraformCount(this.count)
         ? this.count.toTerraform()
         : this.count,
