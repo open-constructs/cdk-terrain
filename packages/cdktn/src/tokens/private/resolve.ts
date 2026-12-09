@@ -51,6 +51,7 @@ export interface IResolveOptions {
   resolver: ITokenResolver;
   prefix?: string[];
   previousContext?: IResolveContext;
+  suppressKeyTemplateEscaping?: boolean;
 }
 
 /**
@@ -80,7 +81,8 @@ export function resolve(obj: any, options: IResolveOptions): any {
       ignoreEscapes: options.previousContext?.ignoreEscapes,
       warnEscapes: options.previousContext?.warnEscapes,
       suppressKeyTemplateEscaping:
-        options.previousContext?.suppressKeyTemplateEscaping,
+        options.previousContext?.suppressKeyTemplateEscaping ??
+        options.suppressKeyTemplateEscaping,
       iteratorContext: options.previousContext?.iteratorContext,
       registerPostProcessor(pp) {
         postProcessor = pp;
