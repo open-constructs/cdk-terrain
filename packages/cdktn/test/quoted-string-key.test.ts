@@ -4,6 +4,7 @@ import { Construct } from "constructs";
 import {
   App,
   Fn,
+  Lazy,
   Testing,
   TerraformLocal,
   TerraformStack,
@@ -215,4 +216,40 @@ describe("literal template sequences in map keys (#605)", () => {
     expect(hcl).toContain(`"\${1+1}" = "a"`);
     expect(hcl).toContain(`"%{if true}x%{endif}" = "b"`);
   });
+
+  it("does not escape a key that is itself a token (e.g. Lazy.stringValue)", () => {
+    const app = Testing.app();
+    const s = new TerraformStack(app, "test");
+    const tokenKey = Lazy.stringValue({ produce: () => "${1+1}" });
+
+    new TerraformLocal(s, "m", {
+      [tokenKey]: "a",
+    });
+
+    const json = JSON.parse(Testing.synth(s));
+    expect(json.locals.m).toEqual({
+      "${1+1}": "a",
+    });
+
+    const hcl = Testing.synthHcl(s);
+    expect(hcl).toContain(`"\${1+1}" = "a"`);
+  });
+
+  it.each([false, true])(
+    "preserves undefined deletion and Lazy replacement in stack.addOverride (flag=%s)",
+    (flagEnabled) => {
+      const app = flagEnabled ? Testing.app() : new App();
+      const s = new TerraformStack(app, "test");
+
+      new TerraformLocal(s, "foo", "bar");
+      new TerraformLocal(s, "x", { a: 1 });
+
+      s.addOverride("locals.foo", undefined);
+      s.addOverride("locals.x", Lazy.anyValue({ produce: () => ({ b: 2 }) }));
+
+      const json = JSON.parse(Testing.synth(s));
+      expect(json.locals.foo).toBeUndefined();
+      expect(json.locals.x).toEqual({ b: 2 });
+    },
+  );
 });
