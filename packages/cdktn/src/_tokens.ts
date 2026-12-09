@@ -1,6 +1,6 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
-import { Tokenization, DefaultTokenResolver, StringConcat } from "./tokens";
+import { DefaultTokenResolver, StringConcat } from "./tokens";
 import { resolve as resolveObject } from "./tokens/private/resolve";
 import { Construct } from "constructs";
 
@@ -20,23 +20,10 @@ export function resolve<T>(
   preparing = false,
   suppressKeyTemplateEscaping = false,
 ): T {
-  if (suppressKeyTemplateEscaping) {
-    return resolveObject(obj, {
-      scope,
-      preparing,
-      resolver: TOKEN_RESOLVER,
-      previousContext: {
-        scope,
-        preparing,
-        resolve: (x: any) => x,
-        registerPostProcessor: () => {},
-        suppressKeyTemplateEscaping: true,
-      },
-    });
-  }
-  return Tokenization.resolve(obj, {
+  return resolveObject(obj, {
     scope,
     preparing,
     resolver: TOKEN_RESOLVER,
+    suppressKeyTemplateEscaping,
   });
 }
