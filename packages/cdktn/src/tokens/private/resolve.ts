@@ -52,6 +52,10 @@ export interface IResolveOptions {
   previousContext?: IResolveContext;
 }
 
+// Path segment added when re-resolving a foreign translation, so a translation
+// that keeps being claimed hits the depth limit in `resolve`.
+const FOREIGN_PATH = "(foreign)";
+
 /**
  * Resolves an object by evaluating all tokens and removing any undefined or empty objects or arrays.
  * Values can only be primitives, arrays or tokens. Other objects (i.e. with methods) will be rejected.
@@ -148,15 +152,16 @@ export function resolve(obj: any, options: IResolveOptions): any {
 
     let str: string = obj;
 
+    const context = makeContext()[0];
+
     // a string holding foreign markers is translated before cdktn tokenizes it
     if (ForeignTokenResolvers.hasAny()) {
-      const foreign = ForeignTokenResolvers.translate(str, makeContext()[0]);
+      const foreign = ForeignTokenResolvers.translate(str, context);
       if (foreign !== str) {
-        return makeContext()[0].resolve(foreign);
+        return makeContext(FOREIGN_PATH)[0].resolve(foreign);
       }
     }
 
-    const context = makeContext()[0];
     const tokenStr = TokenString.forString(
       str,
       !context.ignoreEscapes,
@@ -189,7 +194,11 @@ export function resolve(obj: any, options: IResolveOptions): any {
       throw encodedMapTokenInScalarNumberContext();
     }
 
-    return resolveNumberToken(obj, makeContext()[0]);
+    return resolveNumberToken(
+      obj,
+      makeContext()[0],
+      () => makeContext(FOREIGN_PATH)[0],
+    );
   }
 
   //
@@ -219,7 +228,7 @@ export function resolve(obj: any, options: IResolveOptions): any {
         makeContext()[0],
       );
       if (foreignList !== obj) {
-        return makeContext()[0].resolve(foreignList);
+        return makeContext(FOREIGN_PATH)[0].resolve(foreignList);
       }
     }
 
@@ -324,11 +333,15 @@ function isConstruct(x: any): boolean {
 /**
  * Resolves a number token
  */
-function resolveNumberToken(x: number, context: IResolveContext): any {
+function resolveNumberToken(
+  x: number,
+  context: IResolveContext,
+  foreignContext: () => IResolveContext,
+): any {
   const token = TokenMap.instance().lookupNumberToken(x);
   if (token === undefined) {
     const foreign = ForeignTokenResolvers.translate(x, context);
-    return foreign !== x ? context.resolve(foreign) : x;
+    return foreign !== x ? foreignContext().resolve(foreign) : x;
   }
   return context.resolve(token);
 }

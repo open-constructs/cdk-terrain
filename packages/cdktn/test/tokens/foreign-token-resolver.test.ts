@@ -159,6 +159,57 @@ describe("foreign token resolver", () => {
     expect(out.viaForeign.value).toBe(expected);
   });
 
+  describe("a translation that is still claimed", () => {
+    const cycling: IForeignTokenResolver = {
+      claimsString: (s) => s === "FA" || s === "FB",
+      claimsNumber: (n) => n === 1001 || n === 1002,
+      claimsList: (l) => l[0] === "LIST",
+      resolve(value: any) {
+        if (typeof value === "number") return value === 1001 ? 1002 : 1001;
+        // an equal copy is not the same reference, so it counts as a change
+        if (Array.isArray(value)) return [...value];
+        return value === "FA" ? "FB" : "FA";
+      },
+    };
+    beforeEach(() => Tokenization.registerForeignTokenResolver(cycling));
+    afterEach(() => Tokenization.unregisterForeignTokenResolver(cycling));
+    const circular = /Unable to resolve object tree with circular reference/;
+
+    test("is translated again", () => {
+      values.set("1", () => foreign(4));
+      values.set("4", () => res.stringValue);
+      expect(synthValue(foreign(1))).toBe("${test_resource.res.string_value}");
+    });
+
+    test("a string cycle throws a circular reference error", () => {
+      expect(() => synthValue("FA")).toThrow(circular);
+      expect(() => synthValue(Fn.upper("FA"))).toThrow(circular);
+    });
+
+    test("a number cycle throws a circular reference error", () => {
+      expect(() => synthValue(1001)).toThrow(circular);
+    });
+
+    test("a list returned as an equal copy throws a circular reference error", () => {
+      expect(() => synthValue(["LIST"])).toThrow(circular);
+    });
+
+    test("a list returned as the same array is left as is", () => {
+      const same: IForeignTokenResolver = {
+        claimsString: () => false,
+        claimsNumber: () => false,
+        claimsList: (l) => l[0] === "SAME",
+        resolve: (value: any) => value,
+      };
+      Tokenization.registerForeignTokenResolver(same);
+      try {
+        expect(synthValue(["SAME", "x"])).toEqual(["SAME", "x"]);
+      } finally {
+        Tokenization.unregisterForeignTokenResolver(same);
+      }
+    });
+  });
+
   test("without a registered resolver foreign markers are plain text", () => {
     Tokenization.unregisterForeignTokenResolver(fakeResolver);
     expect(synthValue(foreign(1))).toBe("${Foreign[TOKEN.1]}");
