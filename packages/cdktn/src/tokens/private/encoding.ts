@@ -5,6 +5,7 @@ import {
   canOnlyEncodePositiveIntegers,
   indexTooLargeToEncode,
 } from "../../errors";
+import { escapeTemplateSequences } from "../../hcl/quoted-string-key";
 import { IFragmentConcatenator, IResolvable } from "../resolvable";
 import { TokenizedStringFragments } from "../string-fragments";
 import { Tokenization } from "../token";
@@ -61,19 +62,13 @@ export function escapeLiteralTemplateKeyText(key: string): string {
   for (const match of key.matchAll(ANY_TOKEN_REGEX)) {
     const idx = match.index!;
     if (idx > lastIndex) {
-      out += key
-        .slice(lastIndex, idx)
-        .replace(/\$\{/g, () => "$${")
-        .replace(/%\{/g, () => "%%{");
+      out += escapeTemplateSequences(key.slice(lastIndex, idx));
     }
     out += match[0];
     lastIndex = idx + match[0].length;
   }
   if (lastIndex < key.length) {
-    out += key
-      .slice(lastIndex)
-      .replace(/\$\{/g, () => "$${")
-      .replace(/%\{/g, () => "%%{");
+    out += escapeTemplateSequences(key.slice(lastIndex));
   }
   return out;
 }
