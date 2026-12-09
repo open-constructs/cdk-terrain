@@ -287,15 +287,17 @@ export class DefaultTokenResolver implements ITokenResolver {
  * resolve itself (a cdktn token, or a string mixing cdktn tokens and
  * literals), which cdktn then resolves as usual. Literal text of a claimed
  * string must be preserved. Returning the claimed value unchanged is allowed;
- * it is then left as is.
+ * it is then left as is. For a list, unchanged means the same array
+ * reference: an equal copy counts as a translation.
  *
  * `resolve` must be stable: for the same foreign token it must return the same
  * cdktn token object on every call, across resolve passes (memoize it).
  * Cross-stack references are recorded on the token instance during the
  * preparing pass; a resolver returning a fresh token each time silently
  * renders the local address instead of the remote state reference. A
- * translation that is itself still claimed is translated again, until the
- * resolve depth limit throws a circular reference error.
+ * translation that is itself still claimed is translated again; each
+ * translation counts towards the resolve depth limit, so a cycle throws a
+ * circular reference error.
  *
  * @experimental
  */

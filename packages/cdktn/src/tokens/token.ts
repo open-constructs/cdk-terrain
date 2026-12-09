@@ -261,7 +261,9 @@ export class Tokenization {
    * Registers a resolver for tokens created by another token system.
    *
    * The registry is process-global. With no resolver registered, resolution
-   * is unchanged. Registering the same resolver twice has no effect.
+   * is unchanged. Registering the same resolver object twice has no effect,
+   * but a new object is a new registration: register once per process (a
+   * module-level singleton), not once per stack or per synth.
    *
    * @experimental
    */
