@@ -8,6 +8,7 @@ import { TerraformStack } from "./terraform-stack";
 import { ITerraformDependable } from "./terraform-dependable";
 import { Construct } from "constructs";
 import {
+  escapeTemplateSequences,
   quotedStringKey,
   quotedStringKeyFragment,
 } from "./hcl/quoted-string-key";
@@ -288,8 +289,7 @@ class RawString extends TFExpression {
   public resolve(context: IResolveContext) {
     // rawString is literal text by contract, so %{ is escaped even when it
     // already reads %%{ (like ${ becomes $${ and $${ becomes $$${).
-    const template = (s: string) =>
-      s.replace(/\$\{/g, () => "$${").replace(/%\{/g, () => "%%{");
+    const template = escapeTemplateSequences;
     // Outside an expression the value is a JSON string, which Terraform reads
     // as a template: the JSON serializer handles quotes and control characters.
     if (!context.suppressBraces) {
