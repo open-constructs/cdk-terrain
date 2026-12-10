@@ -4,6 +4,7 @@ import { Construct, IConstruct, Node } from "constructs";
 import { resolve } from "./_tokens";
 import { ESCAPE_LITERAL_TEMPLATE_KEYS } from "./features";
 import { escapeLiteralTemplateKeyText } from "./tokens/private/encoding";
+import { Tokenization } from "./tokens/token";
 
 import { TerraformElement } from "./terraform-element";
 import { deepMerge } from "./util";
@@ -24,7 +25,7 @@ function escapePlainObjectKeys(value: any): any {
   if (value == null || typeof value !== "object") {
     return value;
   }
-  if (typeof value.resolve === "function") {
+  if (Tokenization.isResolvable(value)) {
     return value;
   }
   if (Array.isArray(value)) {
