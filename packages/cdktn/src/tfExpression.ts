@@ -289,11 +289,10 @@ class RawString extends TFExpression {
   public resolve(context: IResolveContext) {
     // rawString is literal text by contract, so %{ is escaped even when it
     // already reads %%{ (like ${ becomes $${ and $${ becomes $$${).
-    const template = escapeTemplateSequences;
     // Outside an expression the value is a JSON string, which Terraform reads
     // as a template: the JSON serializer handles quotes and control characters.
     if (!context.suppressBraces) {
-      return template(this.str);
+      return escapeTemplateSequences(this.str);
     }
     // Inside an expression it is an HCL quoted string literal: the same
     // escaping as a quoted object key (quotes, backslashes, control characters,
