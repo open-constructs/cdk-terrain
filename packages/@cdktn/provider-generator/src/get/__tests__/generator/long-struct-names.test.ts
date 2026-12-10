@@ -162,3 +162,52 @@ test("shortens struct names that would overflow a 255-byte file name", async () 
   );
   expect(new Set(shortened).size).toBe(2);
 });
+
+test("a name collision at the length limit stays within it", async () => {
+  // "CredentialProvider" + 203 + "LeafX" = 226; leaf_x and leaf__x both
+  // normalize to LeafX, so the second needs a discriminator.
+  const leaf = {
+    nesting_mode: "list",
+    block: { attributes: { value: { type: "string", optional: true } } },
+  };
+  const spec = {
+    format_version: "1.0",
+    provider_schemas: {
+      "registry.terraform.io/hashicorp/longnames": {
+        resource_schemas: {
+          longnames_credential_provider: {
+            version: 0,
+            block: {
+              block_types: {
+                ["p".repeat(203)]: {
+                  nesting_mode: "single",
+                  block: { block_types: { leaf_x: leaf, leaf__x: leaf } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const code = new CodeMaker();
+  const workdir = tmp("long-struct-names-collision.test");
+  new TerraformProviderGenerator(code, spec as any).generateAll();
+  await code.save(workdir);
+
+  const dir = path.join(workdir, "providers/longnames/credential-provider");
+  const sources = fs
+    .readdirSync(dir, { recursive: true })
+    .filter((f) => String(f).endsWith(".ts"))
+    .map((f) => fs.readFileSync(path.join(dir, String(f)), "utf-8"))
+    .join("\n");
+  const structs = [...sources.matchAll(/export interface (\w+LeafX\w*)/g)].map(
+    (m) => m[1],
+  );
+
+  expect(structs[0]).toHaveLength(MAX_STRUCT_NAME_LENGTH);
+  expect(new Set(structs).size).toBe(2);
+  for (const name of structs) {
+    expect(name.length).toBeLessThanOrEqual(MAX_STRUCT_NAME_LENGTH);
+  }
+});

@@ -29,7 +29,7 @@ import {
 } from "./models";
 import { detectAttributeLoops } from "./loop-detection";
 import { shouldSkipAttribute } from "./skipped-attributes";
-import { MAX_STRUCT_NAME_LENGTH, structClassName } from "./struct-name";
+import { structClassName } from "./struct-name";
 
 // Can't be used in expressions like "export * as <keyword> from ... "
 // filtered from all keywords from: https://github.com/microsoft/TypeScript/blob/503604c884bd0557c851b11b699ef98cdb65b93b/src/compiler/types.ts#L114-L197
@@ -711,15 +711,16 @@ class Parser {
     const possibleName = toPascalCase(
       scope.map((x) => toSnakeCase(x.name)).join("_"),
     );
-    const reservedSuffix = isReservedStructClassName(possibleName)
-      ? "Struct"
-      : "";
-    const shortName = structClassName(
-      possibleName,
-      toPascalCase(toSnakeCase(rootScope(scope[0]).name)),
-      MAX_STRUCT_NAME_LENGTH - reservedSuffix.length,
-    );
-    const name = this.uniqueClassName(`${shortName}${reservedSuffix}`);
+    const fullName = isReservedStructClassName(possibleName)
+      ? `${possibleName}Struct`
+      : possibleName;
+    const head = toPascalCase(toSnakeCase(rootScope(scope[0]).name));
+    // Shorten after adding the collision suffix, so it can't exceed the cap.
+    let name = structClassName(fullName, head);
+    for (let suffix = "A"; this.classNames.includes(name); suffix += "A") {
+      name = structClassName(`${fullName}${suffix}`, head);
+    }
+    this.classNames.push(name);
 
     const parent = scope[scope.length - 1];
     // blockType.nesting_mode => list/set & blockType.max_items === 1,
