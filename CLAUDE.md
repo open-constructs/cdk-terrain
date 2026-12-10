@@ -141,7 +141,7 @@ The PR title is what gets linted (`.github/workflows/pr-lint.yml`); the scope is
 
 PR labels control which CI jobs run:
 
-- `ci/skip-integration`, `ci/skip-provider-integration`, `ci/skip-unit`, `ci/skip-examples` — skip test suites
+- `ci/skip-integration`, `ci/skip-provider-integration`, `ci/skip-wasi-integration`, `ci/skip-unit`, `ci/skip-examples` — skip test suites
 - `ci/unit-only` — skip integration/provider-integration/examples
 
 ## Debugging

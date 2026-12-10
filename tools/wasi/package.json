@@ -1,0 +1,28 @@
+{
+  "name": "wasi",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Compiles cdktn to a WASI Preview 2 component that runs a real app's bundle",
+  "scripts": {
+    "synth": "node ./scripts/synthesize.mjs",
+    "build": "node ./scripts/build.mjs",
+    "test:wasm": "node ./scripts/test-wasm.mjs",
+    "test:plan": "node ./scripts/test-plan.mjs",
+    "test:wasm-plan": "node ./scripts/test-wasm-plan.mjs",
+    "test:wasmtime-compose": "node ./scripts/test-wasmtime-compose.mjs",
+    "test": "pnpm test:wasm && pnpm test:plan && pnpm test:wasm-plan && pnpm test:wasmtime-compose"
+  },
+  "dependencies": {
+    "cdktn": "workspace:*",
+    "constructs": "10.6.0"
+  },
+  "devDependencies": {
+    "@bytecodealliance/componentize-js": "0.25.0",
+    "@bytecodealliance/jco": "1.43.0",
+    "@bytecodealliance/jco-std": "0.12.3",
+    "@bytecodealliance/jco-transpile": "0.25.0",
+    "@bytecodealliance/preview2-shim": "0.32.0",
+    "@cdktn/provider-aws": "26.1.0"
+  }
+}
