@@ -252,4 +252,18 @@ describe("literal template sequences in map keys (#605)", () => {
       expect(json.locals.x).toEqual({ b: 2 });
     },
   );
+
+  it("escapes literal keys arriving through stack.addOverride when flag is enabled", () => {
+    const app = Testing.app();
+    const s = new TerraformStack(app, "test");
+
+    s.addOverride("locals.m.${1+1}", "v");
+    s.addOverride("locals.arr", [{ "%{if true}x%{endif}": "w" }]);
+
+    const json = JSON.parse(Testing.synth(s));
+    expect(json.locals.m).toEqual({
+      "$${1+1}": "v",
+    });
+    expect(json.locals.arr).toEqual([{ "%%{if true}x%%{endif}": "w" }]);
+  });
 });
