@@ -8,6 +8,7 @@ import { TerraformStack } from "./terraform-stack";
 import { ITerraformDependable } from "./terraform-dependable";
 import { Construct } from "constructs";
 import {
+  escapeTemplateSequences,
   quotedStringKey,
   quotedStringKeyFragment,
 } from "./hcl/quoted-string-key";
@@ -33,90 +34,96 @@ function isSingleToken(str: string): boolean {
  */
 class TFExpression extends Intrinsic implements IResolvable {
   protected resolveExpressionPart(context: IResolveContext, arg: any): string {
-    const resolvedArg = context.resolve(arg);
-    if (Tokenization.isResolvable(arg)) {
-      // A resolvable arg (e.g. `cdktn.Token.nullValue()`, an IResolvable
-      // wrapping `null` - see Token.nullValue()/Token.asAny()) can itself
-      // resolve to `null`/`undefined`. Collapse that to the literal "null"
-      // string too, for the exact same reason as the plain-null/undefined
-      // branch further down: Array.prototype.join() (used by callers like
-      // FunctionCall.resolve()) treats a `null`/`undefined` array ELEMENT as
-      // an empty string, silently dropping the argument instead of
-      // rendering the Terraform `null` keyword. Without this, only a
-      // literal JS `null`/`undefined` argument rendered correctly - a
-      // resolvable token that resolves to `null` (the only way to pass an
-      // explicit `null` in a jsii-typed fixed position, since jsii can't
-      // express a literal `null` parameter type) silently vanished instead.
-      if (resolvedArg === null || resolvedArg === undefined) {
-        return "null";
+    const prevSuppressKeyEscaping = context.suppressKeyTemplateEscaping;
+    context.suppressKeyTemplateEscaping = true;
+    try {
+      const resolvedArg = context.resolve(arg);
+      if (Tokenization.isResolvable(arg)) {
+        // A resolvable arg (e.g. `cdktn.Token.nullValue()`, an IResolvable
+        // wrapping `null` - see Token.nullValue()/Token.asAny()) can itself
+        // resolve to `null`/`undefined`. Collapse that to the literal "null"
+        // string too, for the exact same reason as the plain-null/undefined
+        // branch further down: Array.prototype.join() (used by callers like
+        // FunctionCall.resolve()) treats a `null`/`undefined` array ELEMENT as
+        // an empty string, silently dropping the argument instead of
+        // rendering the Terraform `null` keyword. Without this, only a
+        // literal JS `null`/`undefined` argument rendered correctly - a
+        // resolvable token that resolves to `null` (the only way to pass an
+        // explicit `null` in a jsii-typed fixed position, since jsii can't
+        // express a literal `null` parameter type) silently vanished instead.
+        if (resolvedArg === null || resolvedArg === undefined) {
+          return "null";
+        }
+        // A resolvable can itself resolve to a plain (unencoded) array/object
+        // rather than an already-rendered string - e.g. a manually-constructed
+        // whole-collection token like `cdktn.Token.asAny([true, false])`
+        // (exactly the shape a jsii-typed `Array<boolean | cdktn.IResolvable>
+        // | cdktn.IResolvable` provider-function parameter now accepts - see
+        // provider-function-model.ts). Format it the same bracket/brace way
+        // the plain array/object branches below do, recursing on
+        // `resolvedArg`'s own elements (NOT `arg`'s - `arg` is the resolvable
+        // wrapper itself, not indexable/keyable). Without this, the array
+        // branch below is unreachable for a resolvable arg (this `if` already
+        // returned), so the raw array/object fell straight through to the
+        // plain `return resolvedArg` at the bottom - relying on the caller's
+        // `Array.prototype.join()` (FunctionCall.resolve() et al.) to
+        // stringify it, which drops an array's brackets/spacing (renders
+        // `true,false` instead of `[true, false]`) and, for an object, would
+        // produce the useless literal string `[object Object]`.
+        if (Array.isArray(resolvedArg)) {
+          return `[${resolvedArg
+            .map((item) => this.resolveArg(context, item))
+            .join(", ")}]`;
+        }
+        if (typeof resolvedArg === "object") {
+          return `{${Object.keys(resolvedArg)
+            .map(
+              (key) =>
+                `${this.resolveObjectKey(context, key)} = ${this.resolveArg(context, resolvedArg[key])}`,
+            )
+            .join(", ")}}`;
+        }
+        return resolvedArg;
       }
-      // A resolvable can itself resolve to a plain (unencoded) array/object
-      // rather than an already-rendered string - e.g. a manually-constructed
-      // whole-collection token like `cdktn.Token.asAny([true, false])`
-      // (exactly the shape a jsii-typed `Array<boolean | cdktn.IResolvable>
-      // | cdktn.IResolvable` provider-function parameter now accepts - see
-      // provider-function-model.ts). Format it the same bracket/brace way
-      // the plain array/object branches below do, recursing on
-      // `resolvedArg`'s own elements (NOT `arg`'s - `arg` is the resolvable
-      // wrapper itself, not indexable/keyable). Without this, the array
-      // branch below is unreachable for a resolvable arg (this `if` already
-      // returned), so the raw array/object fell straight through to the
-      // plain `return resolvedArg` at the bottom - relying on the caller's
-      // `Array.prototype.join()` (FunctionCall.resolve() et al.) to
-      // stringify it, which drops an array's brackets/spacing (renders
-      // `true,false` instead of `[true, false]`) and, for an object, would
-      // produce the useless literal string `[object Object]`.
       if (Array.isArray(resolvedArg)) {
         return `[${resolvedArg
-          .map((item) => this.resolveArg(context, item))
+          .map((_, index) => this.resolveArg(context, arg[index]))
           .join(", ")}]`;
       }
-      if (typeof resolvedArg === "object") {
-        return `{${Object.keys(resolvedArg)
+
+      if (typeof resolvedArg === "object" && resolvedArg !== null) {
+        // Use arg's own keys, not resolvedArg's: context.resolve() deep-resolves
+        // object keys too, replacing a token placeholder with its resolved
+        // reference text and dropping the `${...}` wrapper, so resolvedArg's
+        // keys no longer look like tokens and no longer match `arg`'s.
+        // context.resolve() also drops undefined-valued entries (mirroring
+        // JSON.stringify), so filter those out here to match resolvedArg's keys.
+        // A resolvable value (e.g. Lazy.anyValue()) only reveals `undefined`
+        // once resolved, so resolve the value - not just check `arg[key]` - to
+        // detect it.
+        return `{${Object.keys(arg)
+          .filter((key) => context.resolve(arg[key]) !== undefined)
           .map(
             (key) =>
-              `${this.resolveObjectKey(context, key)} = ${this.resolveArg(context, resolvedArg[key])}`,
+              `${this.resolveObjectKey(context, key)} = ${this.resolveArg(context, arg[key])}`,
           )
           .join(", ")}}`;
       }
+
+      // A literal `null`/`undefined` argument (e.g. a fixed-arity provider
+      // function positional slot the caller intentionally left empty) must be
+      // rendered as the Terraform `null` keyword. Without this, `resolvedArg`
+      // stays `null`/`undefined` and Array.prototype.join() (used by callers
+      // like FunctionCall.resolve()) silently collapses it to an empty string,
+      // shifting/dropping the argument instead of rendering `null`.
+      if (resolvedArg === null || resolvedArg === undefined) {
+        return "null";
+      }
+
       return resolvedArg;
+    } finally {
+      context.suppressKeyTemplateEscaping = prevSuppressKeyEscaping;
     }
-    if (Array.isArray(resolvedArg)) {
-      return `[${resolvedArg
-        .map((_, index) => this.resolveArg(context, arg[index]))
-        .join(", ")}]`;
-    }
-
-    if (typeof resolvedArg === "object" && resolvedArg !== null) {
-      // Use arg's own keys, not resolvedArg's: context.resolve() deep-resolves
-      // object keys too, replacing a token placeholder with its resolved
-      // reference text and dropping the `${...}` wrapper, so resolvedArg's
-      // keys no longer look like tokens and no longer match `arg`'s.
-      // context.resolve() also drops undefined-valued entries (mirroring
-      // JSON.stringify), so filter those out here to match resolvedArg's keys.
-      // A resolvable value (e.g. Lazy.anyValue()) only reveals `undefined`
-      // once resolved, so resolve the value - not just check `arg[key]` - to
-      // detect it.
-      return `{${Object.keys(arg)
-        .filter((key) => context.resolve(arg[key]) !== undefined)
-        .map(
-          (key) =>
-            `${this.resolveObjectKey(context, key)} = ${this.resolveArg(context, arg[key])}`,
-        )
-        .join(", ")}}`;
-    }
-
-    // A literal `null`/`undefined` argument (e.g. a fixed-arity provider
-    // function positional slot the caller intentionally left empty) must be
-    // rendered as the Terraform `null` keyword. Without this, `resolvedArg`
-    // stays `null`/`undefined` and Array.prototype.join() (used by callers
-    // like FunctionCall.resolve()) silently collapses it to an empty string,
-    // shifting/dropping the argument instead of rendering `null`.
-    if (resolvedArg === null || resolvedArg === undefined) {
-      return "null";
-    }
-
-    return resolvedArg;
   }
 
   protected resolveArg(context: IResolveContext, arg: any): string {
@@ -282,12 +289,10 @@ class RawString extends TFExpression {
   public resolve(context: IResolveContext) {
     // rawString is literal text by contract, so %{ is escaped even when it
     // already reads %%{ (like ${ becomes $${ and $${ becomes $$${).
-    const template = (s: string) =>
-      s.replace(/\$\{/g, () => "$${").replace(/%\{/g, () => "%%{");
     // Outside an expression the value is a JSON string, which Terraform reads
     // as a template: the JSON serializer handles quotes and control characters.
     if (!context.suppressBraces) {
-      return template(this.str);
+      return escapeTemplateSequences(this.str);
     }
     // Inside an expression it is an HCL quoted string literal: the same
     // escaping as a quoted object key (quotes, backslashes, control characters,
