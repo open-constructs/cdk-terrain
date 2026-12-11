@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.25.3](https://github.com/open-constructs/cdk-terrain/compare/v0.25.2...v0.25.3) (2026-12-11)
+
+
+### Features
+
+* **lib:** add OpenTofu state and plan encryption ([#611](https://github.com/open-constructs/cdk-terrain/issues/611)) ([824f130](https://github.com/open-constructs/cdk-terrain/commit/824f1308f5f7ba67dcff4b19fd1634e9b9c21d13))
+* **lib:** add typed OpenTofu key providers and the external method ([#623](https://github.com/open-constructs/cdk-terrain/issues/623)) ([015ac63](https://github.com/open-constructs/cdk-terrain/commit/015ac63af3002a6149b60490576061a5b8e2c31e))
+
+
+### Bug Fixes
+
+* **cli:** name the binary options when terraform is not on PATH ([#638](https://github.com/open-constructs/cdk-terrain/issues/638)) ([f7df04e](https://github.com/open-constructs/cdk-terrain/commit/f7df04e1fff5f14f58b08b4c4edfed175f58b049))
+* **cli:** read and write cdktf.json in the project directory ([#644](https://github.com/open-constructs/cdk-terrain/issues/644)) ([cfc7853](https://github.com/open-constructs/cdk-terrain/commit/cfc7853bb0e98b2bd0143b660baf699fba838c2f))
+* **lib:** escape %{ in expression literals and make Fn.rawString read back verbatim ([#649](https://github.com/open-constructs/cdk-terrain/issues/649)) ([057f7d0](https://github.com/open-constructs/cdk-terrain/commit/057f7d02afbc8e48b964e6c852e056d031f30e7d))
+* **lib:** escape literal template sequences in map keys behind feature flag ([#654](https://github.com/open-constructs/cdk-terrain/issues/654)) ([4370cc4](https://github.com/open-constructs/cdk-terrain/commit/4370cc4bed96c1cfd0584da52c6d4df622d16deb))
+* **lib:** give number-list tokens a tag that does not clash with aws-cdk ([#650](https://github.com/open-constructs/cdk-terrain/issues/650)) ([da50d70](https://github.com/open-constructs/cdk-terrain/commit/da50d706b7d3356433312468fb7705839c8a1d0b))
+* **lib:** reject non-string dependsOn entries and add addDependsOn ([#651](https://github.com/open-constructs/cdk-terrain/issues/651)) ([5044737](https://github.com/open-constructs/cdk-terrain/commit/504473757bbe0a22d84b2cd06fed6b5c6c853651))
+* **lib:** write settings files in the stack file's format ([#610](https://github.com/open-constructs/cdk-terrain/issues/610)) ([c01f280](https://github.com/open-constructs/cdk-terrain/commit/c01f2805ceccb7350c0df59d3fdcbf34b5f5a3dc))
+
+
+### Miscellaneous Chores
+
+* Upgrade dependencies for all ([#357](https://github.com/open-constructs/cdk-terrain/issues/357)) ([1209589](https://github.com/open-constructs/cdk-terrain/commit/1209589a85f282303b5b2e28eba9da5ff56b9ff4))
+
 ## [0.25.2](https://github.com/open-constructs/cdk-terrain/compare/v0.25.1...v0.25.2) (2026-11-25)
 
 
