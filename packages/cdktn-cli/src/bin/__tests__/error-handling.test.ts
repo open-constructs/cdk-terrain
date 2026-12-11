@@ -7,7 +7,8 @@ import {
   collectDebugInformation,
   setUsageTelemetryEnabled,
 } from "@cdktn/commons";
-import { runCli } from "../error-handling";
+import { EventEmitter } from "events";
+import { ignoreClosedStdio, runCli } from "../error-handling";
 
 jest.mock("@sentry/node", () => ({
   ...jest.requireActual("@sentry/node"),
@@ -318,6 +319,7 @@ describe("runCli", () => {
     // What Node does for `cdktn --help | head -1`: the write callback gets
     // EPIPE, then 'error' is emitted on the stream; unhandled, that throws.
     const epipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+    ignoreClosedStdio(); // runCli installs it once; count from after that
     const errorListeners = process.stdout.listenerCount("error");
     const writeSpy = jest.spyOn(process.stdout, "write").mockImplementation(((
       ...args: unknown[]
@@ -337,7 +339,7 @@ describe("runCli", () => {
     } finally {
       writeSpy.mockRestore();
     }
-    // the drain's one-shot listener was consumed by the emitted 'error'
+    // the drain adds no listener of its own
     expect(process.stdout.listenerCount("error")).toBe(errorListeners);
   });
 
@@ -422,5 +424,35 @@ describe("runCli", () => {
 
       expect(count).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("ignoreClosedStdio", () => {
+  const streamError = (code: string) =>
+    Object.assign(new Error(code), { code });
+
+  it("ignores EPIPE", () => {
+    const stream = new EventEmitter() as unknown as NodeJS.WriteStream;
+    ignoreClosedStdio([stream]);
+
+    expect(() => stream.emit("error", streamError("EPIPE"))).not.toThrow();
+  });
+
+  it("still throws any other stream error", () => {
+    const stream = new EventEmitter() as unknown as NodeJS.WriteStream;
+    ignoreClosedStdio([stream]);
+
+    expect(() => stream.emit("error", streamError("EIO"))).toThrow("EIO");
+    expect(() =>
+      stream.emit("error", streamError("ERR_STREAM_DESTROYED")),
+    ).toThrow("ERR_STREAM_DESTROYED");
+  });
+
+  it("adds its listener only once per stream", () => {
+    const stream = new EventEmitter() as unknown as NodeJS.WriteStream;
+    ignoreClosedStdio([stream]);
+    ignoreClosedStdio([stream]);
+
+    expect(stream.listenerCount("error")).toBe(1);
   });
 });

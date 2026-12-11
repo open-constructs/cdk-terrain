@@ -91,27 +91,41 @@ async function reportFailure(failure: CliFailure): Promise<number> {
 // process.exit drops stdio writes still queued behind a slow pipe reader (a
 // full 64 KiB pipe truncates `cdktn convert | less` on macOS); a zero-length
 // write's callback runs only once everything queued before it has gone out.
+// A reader that already closed reports EPIPE to that callback, and the
+// 'error' that follows is handled by ignoreClosedReader.
 async function drainStdio(): Promise<void> {
   await Promise.all(
     [process.stdout, process.stderr].map(
       (stream) =>
         new Promise<void>((resolve) => {
-          // A reader that already closed (`cdktn --help | head -1`) reports
-          // EPIPE to the callback and then emits 'error'; console.log swallows
-          // it, this listener does the same (kept only while an error is due).
-          const onError = () => resolve();
-          stream.once("error", onError);
-          stream.write("", (err) => {
-            if (!err) stream.off("error", onError);
-            resolve();
-          });
+          stream.write("", () => resolve());
         }),
     ),
   );
 }
 
+// A reader that closes while a command is still printing (`cdktn deploy |
+// head -1`) makes the next write emit EPIPE as an 'error' event. Unhandled,
+// that crashes the process and cuts off an in-flight terraform apply, leaving
+// its state lock behind. Stop writing quietly and let the command finish;
+// Node emits a fresh EPIPE for each later write. Anything else still throws.
+export function ignoreClosedReader(err: NodeJS.ErrnoException): void {
+  if (err.code !== "EPIPE") throw err;
+}
+
+export function ignoreClosedStdio(
+  streams: NodeJS.WriteStream[] = [process.stdout, process.stderr],
+): void {
+  for (const stream of streams) {
+    if (!stream.listeners("error").includes(ignoreClosedReader)) {
+      stream.on("error", ignoreClosedReader);
+    }
+  }
+}
+
 export function runCli(y: yargs.Argv): Promise<void> {
   let failure: CliFailure | undefined;
+  ignoreClosedStdio();
 
   y.fail((message, error) => {
     // Must stay synchronous: yargs discards the return value, so an await here
