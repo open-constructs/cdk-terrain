@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 import { Construct, IConstruct, Node } from "constructs";
 import { resolve } from "./_tokens";
+import { ESCAPE_LITERAL_TEMPLATE_KEYS } from "./features";
+import { escapeLiteralTemplateKeyText } from "./tokens/private/encoding";
+import { Tokenization } from "./tokens/token";
 
 import { TerraformElement } from "./terraform-element";
 import { deepMerge } from "./util";
@@ -13,6 +16,30 @@ import { TerraformRemoteState } from "./terraform-remote-state";
 import { makeUniqueId } from "./private/unique";
 import { IStackSynthesizer } from "./synthesize/types";
 import { StackSynthesizer } from "./synthesize/synthesizer";
+
+/**
+ * Recursively escapes literal template sequences in plain-object keys while leaving
+ * `undefined` deletion markers, arrays' elements structure, and `IResolvable` values intact.
+ */
+function escapePlainObjectKeys(value: any): any {
+  if (value == null || typeof value !== "object") {
+    return value;
+  }
+  if (Tokenization.isResolvable(value)) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(escapePlainObjectKeys);
+  }
+  if (Object.prototype.toString.call(value) !== "[object Object]") {
+    return value;
+  }
+  const out: Record<string, any> = {};
+  for (const [key, val] of Object.entries(value)) {
+    out[escapeLiteralTemplateKeyText(key)] = escapePlainObjectKeys(val);
+  }
+  return out;
+}
 
 const STACK_SYMBOL = Symbol.for("cdktf/TerraformStack");
 import {
@@ -533,9 +560,12 @@ export class TerraformStack extends Construct {
       deepMerge(tf, fragment);
     }
 
-    deepMerge(tf, this.rawOverrides);
+    const overrides = this.node.tryGetContext(ESCAPE_LITERAL_TEMPLATE_KEYS)
+      ? escapePlainObjectKeys(this.rawOverrides)
+      : this.rawOverrides;
+    deepMerge(tf, overrides);
 
-    return resolve(this, tf);
+    return resolve(this, tf, false, true);
   }
 
   public registerOutgoingCrossStackReference(identifier: string) {

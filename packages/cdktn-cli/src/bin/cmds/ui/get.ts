@@ -4,6 +4,7 @@ import chalk from "chalk";
 import { GetOptions } from "@cdktn/provider-generator";
 import {
   IsErrorType,
+  withMissingTerraformBinaryHint,
   Language,
   LanguageOptions,
   sendTelemetry,
@@ -79,10 +80,11 @@ export async function runGet({
     await sendTelemetry("get", { language, targets: generatedTargets });
   } catch (e: any) {
     stream?.stop();
-    if (!IsErrorType(e, "Usage")) {
-      console.error(e);
+    const error = withMissingTerraformBinaryHint(e);
+    if (!IsErrorType(error, "Usage")) {
+      console.error(error);
     }
-    throw e;
+    throw error;
   }
 
   stream?.stop();

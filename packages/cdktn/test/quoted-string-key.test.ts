@@ -1,12 +1,21 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
 import { Construct } from "constructs";
-import { Fn, Testing, TerraformLocal, TerraformStack, Token } from "../src";
+import {
+  App,
+  Fn,
+  Lazy,
+  Testing,
+  TerraformLocal,
+  TerraformStack,
+  Token,
+} from "../src";
+import { ESCAPE_LITERAL_TEMPLATE_KEYS } from "../src/features";
 import { quotedStringKey } from "../src/hcl/quoted-string-key";
 import { renderMap } from "../src/hcl/render";
 import { call, Expression } from "../src/tfExpression";
 import { resolve } from "../src/_tokens";
-import { TestResource } from "./helper";
+import { TestProvider, TestResource } from "./helper";
 
 const stack = new TerraformStack(new Construct(undefined as any, "scope"), "s");
 const resolveExpression = (expr: Expression) => resolve(stack, expr);
@@ -121,5 +130,140 @@ describe("map keys in the HCL renderer", () => {
 
     const hcl = Testing.synthHcl(localStack);
     expect(hcl).toContain(`"\${test_resource.res.string_value}" = "v"`);
+  });
+});
+
+describe("literal template sequences in map keys (#605)", () => {
+  it("escapes literal ${...} and %{...} keys in both JSON and HCL when enabled, while keeping token keys", () => {
+    const app = Testing.app();
+    expect(app.node.tryGetContext(ESCAPE_LITERAL_TEMPLATE_KEYS)).toBe("true");
+    const s = new TerraformStack(app, "test");
+    new TestProvider(s, "provider", {});
+    const res = new TestResource(s, "res", { name: "test" });
+
+    new TerraformLocal(s, "m", {
+      "${1+1}": "a",
+      "%{if true}x%{endif}": "b",
+      [res.stringValue]: "c",
+      [`${"${1+1}"}-${res.stringValue}`]: "d",
+    });
+
+    new TestResource(s, "map_res", {
+      name: "map",
+      tags: {
+        "${1+1}": "a",
+        "%{if true}x%{endif}": "b",
+        [res.stringValue]: "c",
+      },
+    });
+
+    const json = JSON.parse(Testing.synth(s));
+    expect(json.locals.m).toEqual({
+      "$${1+1}": "a",
+      "%%{if true}x%%{endif}": "b",
+      "${test_resource.res.string_value}": "c",
+      "$${1+1}-${test_resource.res.string_value}": "d",
+    });
+    expect(json.resource.test_resource.map_res.tags).toEqual({
+      "$${1+1}": "a",
+      "%%{if true}x%%{endif}": "b",
+      "${test_resource.res.string_value}": "c",
+    });
+
+    const hcl = Testing.synthHcl(s);
+    expect(hcl).toContain(`"$\${1+1}" = "a"`);
+    expect(hcl).toContain(`"%%{if true}x%%{endif}" = "b"`);
+    expect(hcl).toContain(`"\${test_resource.res.string_value}" = "c"`);
+    expect(hcl).toContain(
+      `"$\${1+1}-\${test_resource.res.string_value}" = "d"`,
+    );
+  });
+
+  it("does not double-escape literal keys inside Fn expression objects wrapped in Token.asAny", () => {
+    const app = Testing.app();
+    const s = new TerraformStack(app, "test");
+    new TerraformLocal(
+      s,
+      "v",
+      Fn.lookup(Token.asAny({ "${1+1}": "a" }), "${1+1}", "fallback"),
+    );
+
+    const json = JSON.parse(Testing.synth(s));
+    expect(json.locals.v).toBe(
+      '${lookup({"$${1+1}" = "a"}, "$${1+1}", "fallback")}',
+    );
+  });
+
+  it("leaves literal ${...} and %{...} map keys unescaped when the feature flag is disabled", () => {
+    const app = new App();
+    expect(
+      app.node.tryGetContext(ESCAPE_LITERAL_TEMPLATE_KEYS),
+    ).toBeUndefined();
+    const s = new TerraformStack(app, "test");
+
+    new TerraformLocal(s, "m", {
+      "${1+1}": "a",
+      "%{if true}x%{endif}": "b",
+    });
+
+    const json = JSON.parse(Testing.synth(s));
+    expect(json.locals.m).toEqual({
+      "${1+1}": "a",
+      "%{if true}x%{endif}": "b",
+    });
+
+    const hcl = Testing.synthHcl(s);
+    expect(hcl).toContain(`"\${1+1}" = "a"`);
+    expect(hcl).toContain(`"%{if true}x%{endif}" = "b"`);
+  });
+
+  it("does not escape a key that is itself a token (e.g. Lazy.stringValue)", () => {
+    const app = Testing.app();
+    const s = new TerraformStack(app, "test");
+    const tokenKey = Lazy.stringValue({ produce: () => "${1+1}" });
+
+    new TerraformLocal(s, "m", {
+      [tokenKey]: "a",
+    });
+
+    const json = JSON.parse(Testing.synth(s));
+    expect(json.locals.m).toEqual({
+      "${1+1}": "a",
+    });
+
+    const hcl = Testing.synthHcl(s);
+    expect(hcl).toContain(`"\${1+1}" = "a"`);
+  });
+
+  it.each([false, true])(
+    "preserves undefined deletion and Lazy replacement in stack.addOverride (flag=%s)",
+    (flagEnabled) => {
+      const app = flagEnabled ? Testing.app() : new App();
+      const s = new TerraformStack(app, "test");
+
+      new TerraformLocal(s, "foo", "bar");
+      new TerraformLocal(s, "x", { a: 1 });
+
+      s.addOverride("locals.foo", undefined);
+      s.addOverride("locals.x", Lazy.anyValue({ produce: () => ({ b: 2 }) }));
+
+      const json = JSON.parse(Testing.synth(s));
+      expect(json.locals.foo).toBeUndefined();
+      expect(json.locals.x).toEqual({ b: 2 });
+    },
+  );
+
+  it("escapes literal keys arriving through stack.addOverride when flag is enabled", () => {
+    const app = Testing.app();
+    const s = new TerraformStack(app, "test");
+
+    s.addOverride("locals.m.${1+1}", "v");
+    s.addOverride("locals.arr", [{ "%{if true}x%{endif}": "w" }]);
+
+    const json = JSON.parse(Testing.synth(s));
+    expect(json.locals.m).toEqual({
+      "$${1+1}": "v",
+    });
+    expect(json.locals.arr).toEqual([{ "%%{if true}x%%{endif}": "w" }]);
   });
 });

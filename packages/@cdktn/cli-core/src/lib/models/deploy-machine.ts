@@ -26,6 +26,10 @@ import {
 interface DeployContext {
   exitCode?: number;
   /**
+   * Set when terraform could not be started at all, e.g. not on PATH
+   */
+  spawnError?: unknown;
+  /**
    * Terraform will exit with 1 if it was cancelled, but we don't want to fail in that case
    */
   cancelled?: boolean;
@@ -47,7 +51,7 @@ export type DeployEvent =
   | { type: "REQUEST_SENTINEL_OVERRIDE" }
   | { type: "APPROVE" }
   | { type: "REJECT" }
-  | { type: "EXITED"; exitCode: number };
+  | { type: "EXITED"; exitCode: number; spawnError?: unknown };
 
 export function isDeployEvent<DeployEventType extends DeployEvent["type"]>(
   event: EventObject,
@@ -209,16 +213,19 @@ export function makeTerraformPtyService(spawn = spawnInteractive) {
         }
       });
 
-      exitCode.then((exitCode) => {
-        const lastBuffer = receiver.getBuffer();
-        if (lastBuffer.length > 0) {
-          logger.debug(
-            `Terraform CLI exited but the last outputted line was not terminated with a newline and hence is still in the buffer and wasn't printed: "${lastBuffer}"`,
-          );
-        }
+      exitCode.then(
+        (exitCode) => {
+          const lastBuffer = receiver.getBuffer();
+          if (lastBuffer.length > 0) {
+            logger.debug(
+              `Terraform CLI exited but the last outputted line was not terminated with a newline and hence is still in the buffer and wasn't printed: "${lastBuffer}"`,
+            );
+          }
 
-        sendBack({ type: "EXITED", exitCode });
-      });
+          sendBack({ type: "EXITED", exitCode });
+        },
+        (spawnError) => sendBack({ type: "EXITED", exitCode: 1, spawnError }),
+      );
 
       return () => {
         logger.trace("Terraform CLI state machine: cleaning up pty");
@@ -234,7 +241,7 @@ export const deployMachine = setup({
   types: {
     context: {} as DeployContext,
     events: {} as DeployEvent,
-    output: {} as { exitCode?: number },
+    output: {} as { exitCode?: number; spawnError?: unknown },
   },
   actors: {
     runTerraformInPty: terraformPtyService,
@@ -265,7 +272,10 @@ export const deployMachine = setup({
       on: {
         EXITED: {
           target: "exited",
-          actions: assign(({ event }) => ({ exitCode: event.exitCode })),
+          actions: assign(({ event }) => ({
+            exitCode: event.exitCode,
+            spawnError: event.spawnError,
+          })),
         },
         STOP: ".stopping", // wait for terraform to exit, don't stop immediately (see the "stopping" state)
       },
@@ -351,8 +361,11 @@ export const deployMachine = setup({
     stopped: { type: "final" },
   },
   // The machine's output is produced when it reaches a top-level final state (exited/stopped), carrying the
-  // terraform exit code captured into context on the EXITED transition.
-  output: ({ context }) => ({ exitCode: context.exitCode }),
+  // terraform exit code (or the error that kept terraform from starting) captured into context on EXITED.
+  output: ({ context }) => ({
+    exitCode: context.exitCode,
+    spawnError: context.spawnError,
+  }),
 });
 
 /**

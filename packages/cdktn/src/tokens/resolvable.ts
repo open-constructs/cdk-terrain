@@ -44,6 +44,13 @@ export interface IResolveContext {
   warnEscapes?: boolean;
 
   /**
+   * True when object keys will be serialized by an expression builder
+   * (e.g. `tfExpression`), so literal template escaping in `resolve()`
+   * should be skipped to avoid double-escaping.
+   */
+  suppressKeyTemplateEscaping?: boolean;
+
+  /**
    * TerraformIterators can be passed for block attributes and normal list attributes
    * both require different handling when the iterable variable is accessed
    * e.g. a dynamic block needs each.key while a for expression just needs key

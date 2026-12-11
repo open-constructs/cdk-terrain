@@ -122,7 +122,7 @@ const cli = yargs
   .option("binary", {
     type: "string",
     required: false,
-    desc: "The Terraform-compatible CLI to run, e.g. tofu. Defaults to the TERRAFORM_BINARY_NAME env, then to tofu when targetVersions declares only opentofu, then to terraform.",
+    desc: "The Terraform-compatible CLI to run, e.g. tofu. Supported using the env CDKTF_BINARY. Defaults to the TERRAFORM_BINARY_NAME env, then to tofu when targetVersions declares only opentofu, then to terraform.",
   })
   .middleware((argv) => {
     if (argv.binary) {

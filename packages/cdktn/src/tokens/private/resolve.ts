@@ -13,11 +13,13 @@ import {
 import { TokenizedStringFragments } from "../string-fragments";
 import {
   containsStringListTokenElement,
+  escapeLiteralTemplateKeyText,
   TokenString,
   unresolved,
   containsNumberListTokenElement,
   containsMapToken,
 } from "./encoding";
+import { ESCAPE_LITERAL_TEMPLATE_KEYS } from "../../features";
 import { TokenMap } from "./token-map";
 import { ForeignTokenResolvers } from "./foreign-token-resolvers";
 import { Token } from "../token";
@@ -50,6 +52,7 @@ export interface IResolveOptions {
   resolver: ITokenResolver;
   prefix?: string[];
   previousContext?: IResolveContext;
+  suppressKeyTemplateEscaping?: boolean;
 }
 
 // Path segment added when re-resolving a foreign translation, so a translation
@@ -82,6 +85,9 @@ export function resolve(obj: any, options: IResolveOptions): any {
       suppressBraces: options.previousContext?.suppressBraces,
       ignoreEscapes: options.previousContext?.ignoreEscapes,
       warnEscapes: options.previousContext?.warnEscapes,
+      suppressKeyTemplateEscaping:
+        options.previousContext?.suppressKeyTemplateEscaping ??
+        options.suppressKeyTemplateEscaping,
       iteratorContext: options.previousContext?.iteratorContext,
       registerPostProcessor(pp) {
         postProcessor = pp;
@@ -264,9 +270,16 @@ export function resolve(obj: any, options: IResolveOptions): any {
     throw constructsCannotBeResolved(pathName);
   }
 
+  const escapeLiteralTemplates =
+    !options.previousContext?.suppressKeyTemplateEscaping &&
+    Boolean(options.scope?.node?.tryGetContext?.(ESCAPE_LITERAL_TEMPLATE_KEYS));
+
   const result: any = {};
   for (const key of Object.keys(obj)) {
-    const resolvedKey = makeContext()[0].resolve(key);
+    const keyToResolve = escapeLiteralTemplates
+      ? escapeLiteralTemplateKeyText(key)
+      : key;
+    const resolvedKey = makeContext()[0].resolve(keyToResolve);
     if (typeof resolvedKey !== "string") {
       throw mapKeyMustResolveToString(pathName, key, resolvedKey);
     }

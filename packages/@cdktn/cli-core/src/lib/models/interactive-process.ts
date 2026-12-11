@@ -20,7 +20,8 @@ export interface InteractiveProcessActions {
 }
 
 export interface InteractiveProcess {
-  // Always resolves, returns the exit code of the process
+  // Resolves with the exit code; rejects with the spawn error (e.g. ENOENT)
+  // when the process could not be started
   exitCode: Promise<number>;
   actions: InteractiveProcessActions;
 }
@@ -83,13 +84,19 @@ export function spawnInteractive(
     onData(chunk.toLocaleString());
   });
 
-  const exitCode = new Promise<number>((resolve) => {
+  const exitCode = new Promise<number>((resolve, reject) => {
+    // Only a spawn failure rejects (on Windows it can come with a pid); a later
+    // error, e.g. a failed kill, leaves the exit code to "close".
+    p.on("error", (err: NodeJS.ErrnoException) => {
+      if (p.pid === undefined || err.syscall?.startsWith("spawn")) reject(err);
+      else logger.debug(`Process (file=${file}) error: ${err}`);
+    });
     p.once("close", (code: number) => {
       if (code !== 0) {
         logger.debug(
           `Process (file=${file}, args=${
             Array.isArray(args) ? `[${args.join(", ")}]` : `"${args}"`
-          }) exited with code ${exitCode}`,
+          }) exited with code ${code}`,
         );
       }
       resolve(code);
