@@ -505,9 +505,11 @@ export class OpenTofuEncryption extends Construct {
     const { keyProviders, methods } = this.used();
     for (const keyProvider of keyProviders) {
       for (const attribute of keyProvider._literalSecrets) {
-        Annotations.of(this).addWarning(
-          `key_provider.${keyProvider.type}.${keyProvider.name} has a literal ${attribute}, which is written in plain text to the stack's settings file. Read it from a sensitive TerraformVariable, or declare the key provider in TF_ENCRYPTION and use OpenTofuKeyProvider.fromEnvironment.`,
-        );
+        const warning = `key_provider.${keyProvider.type}.${keyProvider.name} has a literal ${attribute}, which is written in plain text to the stack's settings file. Read it from a sensitive TerraformVariable, or declare the key provider in TF_ENCRYPTION and use OpenTofuKeyProvider.fromEnvironment.`;
+        // every synth renders the block again
+        if (!this.node.metadata.some((entry) => entry.data === warning)) {
+          Annotations.of(this).addWarning(warning);
+        }
       }
     }
     const declarations = [

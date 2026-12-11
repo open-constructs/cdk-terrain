@@ -1,7 +1,6 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
 import { invalidOpenTofuEncryptionIdentifier } from "../errors";
-import { Token } from "../tokens/token";
 
 const KEY_PROVIDER_SYMBOL = Symbol.for("cdktf/OpenTofuKeyProvider");
 
@@ -124,17 +123,6 @@ export class OpenTofuKeyProvider {
 export function isKeyProvider(value: any): value is OpenTofuKeyProvider {
   return (
     typeof value === "object" && value !== null && KEY_PROVIDER_SYMBOL in value
-  );
-}
-
-/**
- * Checks whether a value is a literal string, not a token or an HCL expression.
- * @param value - the value
- * @returns true for a literal
- */
-export function isLiteral(value: string | undefined): boolean {
-  return (
-    value !== undefined && !Token.isUnresolved(value) && !/[$%]\{/.test(value)
   );
 }
 

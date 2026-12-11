@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { Construct } from "constructs";
 import { resolve } from "../_tokens";
-import { Tokenization } from "../tokens/token";
+import { Token, Tokenization } from "../tokens/token";
 import { isKeyProvider, OpenTofuKeyProvider } from "./key-provider";
 import type { OpenTofuEncryptionMethod } from "./method";
 import type {
@@ -153,6 +153,20 @@ function endForDirective(code: string, from: number): number {
     if (depth === 0) return from + match.index!;
   }
   return code.length;
+}
+
+/**
+ * Checks whether a value is a literal string, not a token or a template with `${...}` or `%{...}`. `$${` and `%%{`
+ * are literal.
+ * @param value - the value
+ * @returns true for a literal
+ */
+export function isLiteral(value: string | undefined): boolean {
+  return (
+    value !== undefined &&
+    !Token.isUnresolved(value) &&
+    templateSegments(value).every((segment) => !segment.code)
+  );
 }
 
 /**

@@ -3,11 +3,11 @@
 import { invalidOpenTofuPbkdf2Passphrase } from "../../errors";
 import {
   attributes,
-  isLiteral,
   OpenTofuKeyProvider,
   OpenTofuKeyProviderBaseConfig,
   requirementsOf,
 } from "../key-provider";
+import { isLiteral } from "../render";
 
 /**
  * Configuration for {@link OpenTofuPbkdf2KeyProvider}. Set exactly one of `passphrase` and `chain`.

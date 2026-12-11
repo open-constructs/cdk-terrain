@@ -440,6 +440,13 @@ test.each<[string, (stack: TerraformStack) => string, string[]]>([
     ],
   ],
   [
+    "a literal with escaped $${ and %%{, which HCL writes as text",
+    () => "a $${literal} %%{passphrase}",
+    [
+      "key_provider.pbkdf2.main has a literal passphrase, which is written in plain text to the stack's settings file. Read it from a sensitive TerraformVariable, or declare the key provider in TF_ENCRYPTION and use OpenTofuKeyProvider.fromEnvironment.",
+    ],
+  ],
+  [
     "a variable",
     (stack) =>
       new TerraformVariable(stack, "passphrase", { sensitive: true })
@@ -455,7 +462,7 @@ test.each<[string, (stack: TerraformStack) => string, string[]]>([
     [],
   ],
 ])(
-  "warns about a passphrase only when it's %s, which is written in plain text",
+  "warns once about a passphrase, however often it's synthesized, only when it's %s, which is written in plain text",
   (_, passphrase, expected) => {
     const stack = stackTargeting({ opentofu: ">=1.8.0" });
     OpenTofuEncryption.withKeys(stack, "encryption", {
@@ -464,6 +471,7 @@ test.each<[string, (stack: TerraformStack) => string, string[]]>([
       }),
     });
 
+    Testing.fullSynth(stack);
     expect(warnings(Testing.fullSynth(stack))).toEqual(expected);
   },
 );
