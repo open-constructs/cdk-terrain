@@ -143,6 +143,53 @@ const wrappers = schema({
   },
 });
 
+// `node` nested deep enough that loop detection turns it into a cycle.
+const tree = (type: AttributeType) => {
+  let node = leaf("v", type);
+  for (let i = 1; i < 4; i++) {
+    node = new S()
+      .attribute({ name: "v", type })
+      .listBlock({ name: "node", block: node, minItems: 0, maxItems: 9 })
+      .asBlock();
+  }
+  return block("node", node);
+};
+const trees = schema({
+  name: "dedup",
+  provider: new S().build(),
+  dataSources: {},
+  resources: {
+    trees: new S()
+      .listBlock({ name: "a", block: tree("string"), minItems: 0, maxItems: 9 })
+      .listBlock({ name: "b", block: tree("string"), minItems: 0, maxItems: 9 })
+      .listBlock({ name: "c", block: tree("number"), minItems: 0, maxItems: 9 })
+      .build(),
+  },
+});
+
+// Same-length names that differ only in case, which locales order differently.
+const cased = schema({
+  name: "dedup",
+  provider: new S().build(),
+  dataSources: {},
+  resources: {
+    cased: new S()
+      .listBlock({
+        name: "xy",
+        block: leaf("v", "string"),
+        minItems: 0,
+        maxItems: 9,
+      })
+      .listBlock({
+        name: "x_y",
+        block: leaf("v", "string"),
+        minItems: 0,
+        maxItems: 9,
+      })
+      .build(),
+  },
+});
+
 // Enough structs that the resource's structs are sharded into their own files
 // (and imported back) even after same_a/same_b merge.
 const wideBlocks = new S();
@@ -353,6 +400,31 @@ describe("CDKTN_STRUCT_DEDUP_MODE", () => {
     expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([]);
   });
 
+  it("full merges recursive structs by their cycle shape", async () => {
+    const { interfaces } = await generate("full", trees);
+    const names = [
+      "TreesA",
+      "TreesANode",
+      "TreesB",
+      "TreesBNode",
+      "TreesC",
+      "TreesCNode",
+    ];
+    expect(names.filter((n) => interfaces.has(n))).toEqual([
+      "TreesA",
+      "TreesANode",
+      "TreesC",
+      "TreesCNode",
+    ]);
+  });
+
+  it("full breaks name ties by code unit, not locale", async () => {
+    const { interfaces } = await generate("full", cased);
+    expect(["CasedXY", "CasedXy"].filter((n) => interfaces.has(n))).toEqual([
+      "CasedXY",
+    ]);
+  });
+
   it("full keeps structs that differ only in an inner collection wrapper", async () => {
     const { interfaces } = await generate("full", wrappers);
     const kept = [
@@ -369,6 +441,7 @@ describe("CDKTN_STRUCT_DEDUP_MODE", () => {
     ["lookalikes", lookalikes, "aws"],
     ["wide", wide, "dedup"],
     ["wrappers", wrappers, "dedup"],
+    ["trees", trees, "dedup"],
   ] as const)("full output for %s type-checks", async (_, provider, name) => {
     expect(await typeErrors("full", provider, name)).toEqual([]);
   });

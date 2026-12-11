@@ -45,6 +45,7 @@ function signature(struct: Struct, stack: Struct[]): string {
         a.optional ? "?" : "",
         a.computed ? "c" : "",
         a.isWriteOnly ? "wo" : "",
+        a.forcePlainGetterType ? "plain" : "",
         a.type.typeModelType,
         "isBlock" in a.type && a.type.isBlock ? "block" : "",
         defaultOf(a),
@@ -113,7 +114,10 @@ export function deduplicateStructs(attributes: AttributeModel[]): Set<Struct> {
     // PLACEHOLDER NAMING: shortest name, lexicographic tie-break. Not stable
     // across provider releases; the shape -> name registry is the fix.
     const winner = [...bucket].sort(
-      (a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name),
+      // code-unit order: localeCompare follows the runtime locale
+      (a, b) =>
+        a.name.length - b.name.length ||
+        (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
     )[0];
     for (const struct of bucket) {
       canonical.set(struct, winner);

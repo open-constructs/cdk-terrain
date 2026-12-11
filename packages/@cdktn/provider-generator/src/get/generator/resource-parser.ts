@@ -119,6 +119,18 @@ function deduplicateAttributesWithSameName(
   });
 }
 
+// Gated while the naming strategy is settled; unset means unchanged output.
+function readDedupMode(): "full" | undefined {
+  const mode = process.env.CDKTN_STRUCT_DEDUP_MODE;
+  if (!mode) return undefined;
+  if (mode !== "full") {
+    throw new Error(
+      `Unknown CDKTN_STRUCT_DEDUP_MODE "${mode}" (expected "full")`,
+    );
+  }
+  return mode;
+}
+
 class Parser {
   private structs = new Array<Struct>();
 
@@ -126,6 +138,7 @@ class Parser {
     private classNames: string[],
     private usedBaseNames: Map<string, string>,
     private targetVersions?: TerraformTargetVersions,
+    private dedupMode?: "full",
   ) {}
 
   private uniqueClassName(className: string): string {
@@ -283,14 +296,7 @@ class Parser {
       },
     );
 
-    // Gated while the naming strategy is settled; unset means unchanged output.
-    const dedupMode = process.env.CDKTN_STRUCT_DEDUP_MODE;
-    if (dedupMode) {
-      if (dedupMode !== "full") {
-        throw new Error(
-          `Unknown CDKTN_STRUCT_DEDUP_MODE "${dedupMode}" (expected "full")`,
-        );
-      }
+    if (this.dedupMode) {
       const removedStructs = deduplicateStructs(attributes);
       this.structs = this.structs.filter((s) => !removedStructs.has(s));
     }
@@ -742,6 +748,7 @@ export class ResourceParser {
   private uniqueClassnames: string[] = [];
   private uniqueBaseNames: Map<string, string> = new Map();
   private resources: Record<string, ResourceModel> = {};
+  private readonly dedupMode = readDedupMode();
 
   constructor(private readonly targetVersions?: TerraformTargetVersions) {}
 
@@ -760,6 +767,7 @@ export class ResourceParser {
       this.uniqueClassnames,
       this.uniqueBaseNames,
       this.targetVersions,
+      this.dedupMode,
     );
     const resource = parser.resourceFrom(
       fqpn,
