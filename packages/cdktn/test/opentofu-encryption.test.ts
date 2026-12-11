@@ -18,6 +18,7 @@ import {
   OpenTofuPbkdf2KeyProvider,
   OpenTofuUnencryptedMethod,
   TerraformIterator,
+  TerraformLocal,
   TerraformOutput,
   TerraformStack,
   TerraformVariable,
@@ -189,6 +190,23 @@ test("writes expressions in settings.tofu unescaped and escapes only literal tex
   expect(settings).toContain(
     'passphrase = "%{ if "a" == "a" }bell\\u0007%{ endif }"',
   );
+});
+
+test("accepts a passphrase from the stack's own local", () => {
+  const stack = stackTargeting({ opentofu: ">=1.8.0" });
+  const secret = new TerraformVariable(stack, "secret", { sensitive: true });
+  const passphrase = new TerraformLocal(
+    stack,
+    "passphrase",
+    Fn.trimspace(secret.stringValue),
+  );
+  OpenTofuEncryption.withKeys(stack, "encryption", {
+    keys: new OpenTofuPbkdf2KeyProvider("main", {
+      passphrase: passphrase.asString,
+    }),
+  });
+
+  expect(() => Testing.fullSynth(stack)).not.toThrow();
 });
 
 test("accepts the loop variables of for expressions and directives, which aren't references", () => {

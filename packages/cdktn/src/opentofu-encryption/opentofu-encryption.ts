@@ -363,7 +363,7 @@ export class OpenTofuEncryption extends Construct {
       this.stack.node
         .findAll()
         .filter(TerraformElement.isTerraformElement)
-        .map((element) => element._address),
+        .map(TerraformElement._address),
     );
     const errors: string[] = [];
     const check = (
