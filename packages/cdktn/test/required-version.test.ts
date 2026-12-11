@@ -130,27 +130,37 @@ test("removes settings files from a previous synth that no longer apply", () => 
   expect(readSettingsFile(outdir, "settings.tofu.json")).toBeUndefined();
 });
 
-test("writes HCL settings files with HCL output, replacing JSON ones from a previous synth", () => {
-  const outdir = fs.mkdtempSync(path.join(os.tmpdir(), "cdktf.outdir."));
-  const targets = { terraform: ">=1.5.7", opentofu: "*" };
+test.each([
+  // as when App has hclOutput or SYNTH_HCL_OUTPUT is set
+  ["the manifest", false, true],
+  ["the synthesizer", true, false],
+])(
+  "writes HCL settings files when %s asks for HCL output, replacing JSON ones from a previous synth",
+  (_, synthesizerHcl, manifestHcl) => {
+    const outdir = fs.mkdtempSync(path.join(os.tmpdir(), "cdktf.outdir."));
+    const targets = { terraform: ">=1.5.7", opentofu: "*" };
 
-  new StackSynthesizer(stackTargeting(targets)).synthesize({
-    outdir,
-    manifest: new Manifest("stubbed", outdir, false),
-  });
-  // the format comes from the manifest, as when App has hclOutput or SYNTH_HCL_OUTPUT is set
-  new StackSynthesizer(stackTargeting(targets)).synthesize({
-    outdir,
-    manifest: new Manifest("stubbed", outdir, true),
-  });
+    new StackSynthesizer(stackTargeting(targets)).synthesize({
+      outdir,
+      manifest: new Manifest("stubbed", outdir, false),
+    });
+    new StackSynthesizer(
+      stackTargeting(targets),
+      false,
+      synthesizerHcl,
+    ).synthesize({
+      outdir,
+      manifest: new Manifest("stubbed", outdir, manifestHcl),
+    });
 
-  expect(readStackFile(outdir, "settings.tf")).toEqual(
-    'terraform {\n  required_version = ">= 1.5.7"\n}\n',
-  );
-  expect(readStackFile(outdir, "settings.tofu")).toEqual("");
-  expect(readStackFile(outdir, "settings.tf.json")).toBeUndefined();
-  expect(readStackFile(outdir, "settings.tofu.json")).toBeUndefined();
-});
+    expect(readStackFile(outdir, "settings.tf")).toEqual(
+      'terraform {\n  required_version = ">= 1.5.7"\n}\n',
+    );
+    expect(readStackFile(outdir, "settings.tofu")).toEqual("");
+    expect(readStackFile(outdir, "settings.tf.json")).toBeUndefined();
+    expect(readStackFile(outdir, "settings.tofu.json")).toBeUndefined();
+  },
+);
 
 test("warns and skips settings.tf.json for a Terraform range with alternatives", () => {
   const outdir = Testing.fullSynth(
