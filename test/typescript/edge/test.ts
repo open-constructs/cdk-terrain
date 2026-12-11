@@ -1,6 +1,12 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
-import { QueryableStack, TestDriver, onlyJson } from "../../test-helper";
+import {
+  QueryableStack,
+  TestDriver,
+  expectSameSynth,
+  onlyHcl,
+  onlyJson,
+} from "../../test-helper";
 import * as path from "path";
 import * as fs from "fs-extra";
 
@@ -301,6 +307,39 @@ describe("edge provider test", () => {
           },
         });
       });
+    });
+  });
+
+  // list_block_resource's opt/req and singleopt/singlereq blocks each share a
+  // shape; the program's struct types for them must keep compiling.
+  describe("with compatible struct dedup bindings", () => {
+    let compat: TestDriver;
+
+    beforeAll(async () => {
+      compat = new TestDriver(__dirname);
+      await compat.setupTypescriptProject();
+      fs.copySync(
+        path.resolve(
+          __dirname,
+          "..",
+          "..",
+          "edge-provider-bindings",
+          "compat",
+          "providers",
+          "edge",
+        ),
+        path.resolve(compat.workingDirectory, ".gen", "providers", "edge"),
+      );
+      await compat.synth("fixed");
+    });
+
+    onlyJson("synthesizes every stack identically", () => {
+      expectSameSynth(driver, compat);
+    });
+
+    // also schedules the HCL matrix entry for this file
+    onlyHcl("synthesizes every stack identically as HCL", () => {
+      expectSameSynth(driver, compat);
     });
   });
 });
