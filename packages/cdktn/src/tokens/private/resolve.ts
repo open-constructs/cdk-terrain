@@ -21,6 +21,7 @@ import {
 } from "./encoding";
 import { ESCAPE_LITERAL_TEMPLATE_KEYS } from "../../features";
 import { TokenMap } from "./token-map";
+import { ForeignTokenResolvers } from "./foreign-token-resolvers";
 import { Token } from "../token";
 import {
   cannotResolveFunction,
@@ -53,6 +54,10 @@ export interface IResolveOptions {
   previousContext?: IResolveContext;
   suppressKeyTemplateEscaping?: boolean;
 }
+
+// Path segment added when re-resolving a foreign translation, so a translation
+// that keeps being claimed hits the depth limit in `resolve`.
+const FOREIGN_PATH = "(foreign)";
 
 /**
  * Resolves an object by evaluating all tokens and removing any undefined or empty objects or arrays.
@@ -154,6 +159,15 @@ export function resolve(obj: any, options: IResolveOptions): any {
     let str: string = obj;
 
     const context = makeContext()[0];
+
+    // a string holding foreign markers is translated before cdktn tokenizes it
+    if (ForeignTokenResolvers.hasAny()) {
+      const foreign = ForeignTokenResolvers.translate(str, context);
+      if (foreign !== str) {
+        return makeContext(FOREIGN_PATH)[0].resolve(foreign);
+      }
+    }
+
     const tokenStr = TokenString.forString(
       str,
       !context.ignoreEscapes,
@@ -186,7 +200,11 @@ export function resolve(obj: any, options: IResolveOptions): any {
       throw encodedMapTokenInScalarNumberContext();
     }
 
-    return resolveNumberToken(obj, makeContext()[0]);
+    return resolveNumberToken(
+      obj,
+      makeContext()[0],
+      () => makeContext(FOREIGN_PATH)[0],
+    );
   }
 
   //
@@ -208,6 +226,16 @@ export function resolve(obj: any, options: IResolveOptions): any {
 
     if (containsNumberListTokenElement(obj)) {
       return options.resolver.resolveNumberList(obj, makeContext()[0]);
+    }
+
+    if (ForeignTokenResolvers.hasAny()) {
+      const foreignList = ForeignTokenResolvers.translate(
+        obj,
+        makeContext()[0],
+      );
+      if (foreignList !== obj) {
+        return makeContext(FOREIGN_PATH)[0].resolve(foreignList);
+      }
     }
 
     const arr = obj
@@ -318,10 +346,15 @@ function isConstruct(x: any): boolean {
 /**
  * Resolves a number token
  */
-function resolveNumberToken(x: number, context: IResolveContext): any {
+function resolveNumberToken(
+  x: number,
+  context: IResolveContext,
+  foreignContext: () => IResolveContext,
+): any {
   const token = TokenMap.instance().lookupNumberToken(x);
   if (token === undefined) {
-    return x;
+    const foreign = ForeignTokenResolvers.translate(x, context);
+    return foreign !== x ? foreignContext().resolve(foreign) : x;
   }
   return context.resolve(token);
 }
