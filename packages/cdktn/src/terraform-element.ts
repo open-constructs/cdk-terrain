@@ -247,33 +247,61 @@ export class TerraformElement extends Construct {
     if (!this._fqnToken) {
       ok(!!this._elementType, "Element type not set");
       this._fqnToken = Token.asString(
-        ref(`${this._elementType}.${this.friendlyUniqueId}`, this.cdktfStack),
+        ref(
+          () => `${this._elementType}.${this.friendlyUniqueId}`,
+          this.cdktfStack,
+          this,
+        ),
       );
     }
     return this._fqnToken;
   }
 
-  private _friendlyUniqueId?: string;
+  /**
+   * The auto-allocated id, memoized per construct path: hashing is costly and
+   * this is read on every resolve of a reference. The override is not cached,
+   * so it always wins.
+   */
+  private _allocatedId?: { path: string; id: string };
 
   public get friendlyUniqueId() {
-    if (!this._friendlyUniqueId) {
-      if (this._logicalIdOverride) {
-        this._friendlyUniqueId = this._logicalIdOverride;
-      } else {
-        this._friendlyUniqueId = this.cdktfStack.getLogicalId(this);
-      }
+    if (this._logicalIdOverride) {
+      return this._logicalIdOverride;
     }
-    return this._friendlyUniqueId;
+    const path = this.node.path;
+    if (this._allocatedId?.path !== path) {
+      this._allocatedId = { path, id: this.cdktfStack.getLogicalId(this) };
+    }
+    return this._allocatedId.id;
   }
+
+  private _logicalIdLockedBy?: string;
+
   /**
-   * Overrides the auto-generated logical ID with a specific ID.
+   * Freezes the logical id because it was consumed eagerly, into a place
+   * that cannot follow a later override (e.g. a construct id). Later
+   * overrides throw, naming `consumer`.
+   *
+   * @internal
+   */
+  public _lockLogicalId(consumer: string) {
+    this._logicalIdLockedBy ??= consumer;
+  }
+
+  private assertLogicalIdUnlocked(action: string) {
+    ok(
+      !this._logicalIdLockedBy,
+      `Cannot ${action} of ${this.node.path}: its logical id was already consumed by ${this._logicalIdLockedBy} and can no longer change. Set the logical id before that happens.`,
+    );
+  }
+
+  /**
+   * Overrides the auto-generated logical ID with a specific ID. References
+   * taken before the override render the new id.
    * @param newLogicalId The new logical ID to use for this stack element.
    */
   public overrideLogicalId(newLogicalId: string) {
-    ok(
-      !this._fqnToken,
-      "Logical ID may not be overridden once .fqn has been requested. Make sure to override the id before passing the construct to other constructs.",
-    );
+    this.assertLogicalIdUnlocked("override the logical id");
     this._logicalIdOverride = newLogicalId;
   }
 
@@ -281,10 +309,7 @@ export class TerraformElement extends Construct {
    * Resets a previously passed logical Id to use the auto-generated logical id again
    */
   public resetOverrideLogicalId() {
-    ok(
-      !this._fqnToken,
-      "Logical ID may not be overridden once .fqn has been requested. You can only reset the override before you pass the construct to other constructs.",
-    );
+    this.assertLogicalIdUnlocked("reset the logical id override");
     this._logicalIdOverride = undefined;
   }
 

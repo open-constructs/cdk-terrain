@@ -64,7 +64,7 @@ export class TerraformLocal
   }
 
   private interpolation(): any {
-    return ref(`local.${this.friendlyUniqueId}`, this.cdktfStack);
+    return ref(() => `local.${this.friendlyUniqueId}`, this.cdktfStack, this);
   }
 
   public toHclTerraform(): any {
