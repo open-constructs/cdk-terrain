@@ -40,10 +40,19 @@ export interface OpenTofuOpenBaoKeyProviderConfig extends OpenTofuKeyProviderBas
 
   /**
    * The OpenBao token.
+   * Read it from a sensitive `TerraformVariable`: a literal is written in plain text to the settings file.
    *
    * @default - the BAO_TOKEN environment variable
    */
   readonly token?: string;
+
+  /**
+   * Associated data for the transit engine's encryption, base64-encoded, which decrypting needs too. Needs OpenTofu
+   * 1.13 or later.
+   *
+   * @default - none
+   */
+  readonly associatedData?: string;
 }
 
 /**
@@ -64,9 +73,16 @@ export class OpenTofuOpenBaoKeyProvider extends OpenTofuKeyProvider {
         "transitEnginePath",
         "address",
         "token",
+        "associatedData",
         "encryptedMetadataAlias",
       ]),
     );
     this._requires.push(...requirementsOf(config));
+    if (config.associatedData !== undefined) {
+      this._requires.push({
+        feature: "The openbao key provider's associated_data attribute",
+        opentofu: ">=1.13.0",
+      });
+    }
   }
 }

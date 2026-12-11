@@ -41,9 +41,10 @@ export interface OpenTofuAzureVaultKeyProviderConfig extends OpenTofuKeyProvider
   readonly symmetric?: boolean;
 
   /**
-   * The size of a symmetric vault key in bits.
+   * The size of a symmetric vault key in bits: 128, 192 or 256. Required when `symmetric` is true, and ignored
+   * otherwise.
    *
-   * @default - set by OpenTofu
+   * @default - none
    */
   readonly symmetricKeySize?: number;
 
@@ -98,6 +99,7 @@ export interface OpenTofuAzureVaultKeyProviderConfig extends OpenTofuKeyProvider
 
   /**
    * The client secret of a service principal.
+   * Read it from a sensitive `TerraformVariable`: a literal is written in plain text to the settings file.
    *
    * @default - from the environment
    */
@@ -112,6 +114,7 @@ export interface OpenTofuAzureVaultKeyProviderConfig extends OpenTofuKeyProvider
 
   /**
    * A client certificate, base64-encoded.
+   * Read it from a sensitive `TerraformVariable`: a literal is written in plain text to the settings file.
    *
    * @default - none
    */
@@ -119,6 +122,7 @@ export interface OpenTofuAzureVaultKeyProviderConfig extends OpenTofuKeyProvider
 
   /**
    * The password of the client certificate.
+   * Read it from a sensitive `TerraformVariable`: a literal is written in plain text to the settings file.
    *
    * @default - none
    */
@@ -140,6 +144,7 @@ export interface OpenTofuAzureVaultKeyProviderConfig extends OpenTofuKeyProvider
 
   /**
    * The OpenID Connect token.
+   * Read it from a sensitive `TerraformVariable`: a literal is written in plain text to the settings file.
    *
    * @default - from the environment
    */
@@ -161,6 +166,7 @@ export interface OpenTofuAzureVaultKeyProviderConfig extends OpenTofuKeyProvider
 
   /**
    * The bearer token for `oidcRequestUrl`.
+   * Read it from a sensitive `TerraformVariable`: a literal is written in plain text to the settings file.
    *
    * @default - from the environment
    */

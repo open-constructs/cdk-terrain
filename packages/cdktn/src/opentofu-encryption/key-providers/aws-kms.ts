@@ -107,7 +107,8 @@ export interface OpenTofuAwsKmsAssumeRoleWithWebIdentityConfig {
   readonly sessionName?: string;
 
   /**
-   * The web identity token. Read it from a sensitive `TerraformVariable` instead of writing it into the code.
+   * The web identity token.
+   * Read it from a sensitive `TerraformVariable`: a literal is written in plain text to the settings file.
    *
    * @default - `webIdentityTokenFile`
    */
@@ -151,7 +152,7 @@ export interface OpenTofuAwsKmsKeyProviderConfig extends OpenTofuKeyProviderBase
   readonly kmsKeyId: string;
 
   /**
-   * The data key spec, e.g. `AES_256`.
+   * The data key spec, `AES_256` or `AES_128`.
    */
   readonly keySpec: string;
 
@@ -164,6 +165,7 @@ export interface OpenTofuAwsKmsKeyProviderConfig extends OpenTofuKeyProviderBase
 
   /**
    * The AWS secret key.
+   * Read it from a sensitive `TerraformVariable`: a literal is written in plain text to the settings file.
    *
    * @default - from the environment
    */
@@ -171,6 +173,7 @@ export interface OpenTofuAwsKmsKeyProviderConfig extends OpenTofuKeyProviderBase
 
   /**
    * The AWS session token.
+   * Read it from a sensitive `TerraformVariable`: a literal is written in plain text to the settings file.
    *
    * @default - from the environment
    */
@@ -343,6 +346,13 @@ export interface OpenTofuAwsKmsKeyProviderConfig extends OpenTofuKeyProviderBase
    * @default false
    */
   readonly useFipsEndpoint?: boolean;
+
+  /**
+   * Key-value pairs that KMS binds to the data key; decrypting needs the same pairs. Needs OpenTofu 1.13 or later.
+   *
+   * @default - none
+   */
+  readonly encryptionContext?: { [key: string]: string };
 }
 
 /**
@@ -407,6 +417,7 @@ export class OpenTofuAwsKmsKeyProvider extends OpenTofuKeyProvider {
         "customCaBundle",
         "useDualstackEndpoint",
         "useFipsEndpoint",
+        "encryptionContext",
         "encryptedMetadataAlias",
       ]),
       // OpenTofu reads endpoints as a block, unlike assume_role
@@ -415,5 +426,11 @@ export class OpenTofuAwsKmsKeyProvider extends OpenTofuKeyProvider {
         nestedBlock(attributes(config.endpoints, ["iam", "sts"])),
     });
     this._requires.push(...requirementsOf(config));
+    if (config.encryptionContext !== undefined) {
+      this._requires.push({
+        feature: "The aws_kms key provider's encryption_context attribute",
+        opentofu: ">=1.13.0",
+      });
+    }
   }
 }

@@ -24,6 +24,7 @@ export interface OpenTofuGcpKmsKeyProviderConfig extends OpenTofuKeyProviderBase
 
   /**
    * A service account key file's path or contents.
+   * Read it from a sensitive `TerraformVariable`: a literal is written in plain text to the settings file.
    *
    * @default - from the environment
    */
@@ -31,6 +32,7 @@ export interface OpenTofuGcpKmsKeyProviderConfig extends OpenTofuKeyProviderBase
 
   /**
    * An OAuth access token, in place of `credentials`.
+   * Read it from a sensitive `TerraformVariable`: a literal is written in plain text to the settings file.
    *
    * @default - from the environment
    */
@@ -49,6 +51,14 @@ export interface OpenTofuGcpKmsKeyProviderConfig extends OpenTofuKeyProviderBase
    * @default - none
    */
   readonly impersonateServiceAccountDelegates?: string[];
+
+  /**
+   * Additional authenticated data, in standard base64 and under 64 KiB, which decrypting needs too. Needs OpenTofu
+   * 1.13 or later.
+   *
+   * @default - none
+   */
+  readonly additionalAuthenticatedData?: string;
 }
 
 /**
@@ -70,9 +80,17 @@ export class OpenTofuGcpKmsKeyProvider extends OpenTofuKeyProvider {
         "accessToken",
         "impersonateServiceAccount",
         "impersonateServiceAccountDelegates",
+        "additionalAuthenticatedData",
         "encryptedMetadataAlias",
       ]),
     );
     this._requires.push(...requirementsOf(config));
+    if (config.additionalAuthenticatedData !== undefined) {
+      this._requires.push({
+        feature:
+          "The gcp_kms key provider's additional_authenticated_data attribute",
+        opentofu: ">=1.13.0",
+      });
+    }
   }
 }

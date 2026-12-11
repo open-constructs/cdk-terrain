@@ -172,7 +172,7 @@ test("writes the encryption block to settings.tofu with HCL output, with assume_
 `);
 });
 
-// every field set; the expected names are OpenTofu 1.12's, and tofu init decodes this output
+// every field set; the expected names are OpenTofu 1.13's, and tofu init decodes this output
 test.each<
   [
     string,
@@ -214,6 +214,7 @@ test.each<
         customCaBundle: "ca.pem",
         useDualstackEndpoint: false,
         useFipsEndpoint: false,
+        encryptionContext: { team: "infra" },
         endpoints: { iam: "http://iam", sts: "http://sts" },
         encryptedMetadataAlias: "alias",
       }),
@@ -226,6 +227,7 @@ test.each<
       "ec2_metadata_service_endpoint",
       "ec2_metadata_service_endpoint_mode",
       "encrypted_metadata_alias",
+      "encryption_context",
       "endpoints",
       "forbidden_account_ids",
       "http_proxy",
@@ -317,10 +319,12 @@ test.each<
         accessToken: "t",
         impersonateServiceAccount: "sa",
         impersonateServiceAccountDelegates: ["d"],
+        additionalAuthenticatedData: "YWFk",
         encryptedMetadataAlias: "alias",
       }),
     [
       "access_token",
+      "additional_authenticated_data",
       "credentials",
       "encrypted_metadata_alias",
       "impersonate_service_account",
@@ -400,10 +404,12 @@ test.each<
         transitEnginePath: "/transit",
         address: "http://bao",
         token: "t",
+        associatedData: "YWQ=",
         encryptedMetadataAlias: "alias",
       }),
     [
       "address",
+      "associated_data",
       "encrypted_metadata_alias",
       "key_length",
       "key_name",
@@ -437,7 +443,7 @@ test.each<
 ])(
   "writes every %s attribute under OpenTofu's name",
   (_, path, create, names) => {
-    const stack = stackTargeting({ opentofu: ">=1.11.0" });
+    const stack = stackTargeting({ opentofu: ">=1.13.0" });
     const element = create();
     new OpenTofuEncryption(stack, "encryption", {
       state: {
@@ -840,6 +846,52 @@ test.each<
         }),
       }),
   ],
+  [
+    "the external key provider needs a newer OpenTofu than the project targets",
+    { opentofu: ">=1.9.0" },
+    "The external key provider requires opentofu >=1.10.0, but the project targets opentofu >=1.9.0.",
+    (stack) =>
+      OpenTofuEncryption.withKeys(stack, "encryption", {
+        keys: new OpenTofuExternalKeyProvider("main", { command: ["keys"] }),
+      }),
+  ],
+  ...(
+    [
+      [
+        "aws_kms key provider's encryption_context",
+        new OpenTofuAwsKmsKeyProvider("main", {
+          kmsKeyId: "alias/state",
+          keySpec: "AES_256",
+          encryptionContext: { team: "infra" },
+        }),
+      ],
+      [
+        "gcp_kms key provider's additional_authenticated_data",
+        new OpenTofuGcpKmsKeyProvider("main", {
+          kmsEncryptionKey: "projects/p/locations/l/keyRings/r/cryptoKeys/k",
+          keyLength: 32,
+          additionalAuthenticatedData: "YWFk",
+        }),
+      ],
+      [
+        "openbao key provider's associated_data",
+        new OpenTofuOpenBaoKeyProvider("main", {
+          keyName: "k",
+          associatedData: "YWQ=",
+        }),
+      ],
+    ] as [string, OpenTofuKeyProvider][]
+  ).map<
+    [string, TerraformTargetVersions, string, (stack: TerraformStack) => void]
+  >(([attribute, keys]) => [
+    `the ${attribute} attribute needs a newer OpenTofu than the project targets`,
+    { opentofu: ">=1.12.0" },
+    `The ${attribute} attribute requires opentofu >=1.13.0, but the project targets opentofu >=1.12.0.`,
+    (stack) =>
+      OpenTofuEncryption.withKeys(stack, "encryption", {
+        keys,
+      }),
+  ]),
   [
     "a key provider uses a variable of another stack, which OpenTofu can't see",
     { opentofu: ">=1.8.0" },
