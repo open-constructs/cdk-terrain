@@ -4,6 +4,7 @@ import {
   QueryableStack,
   TestDriver,
   expectSameSynth,
+  onlyHcl,
   onlyJson,
 } from "../../test-helper";
 import * as path from "path";
@@ -332,7 +333,12 @@ describe("edge provider test", () => {
       await compat.synth("fixed");
     });
 
-    it("synthesizes every stack identically", () => {
+    onlyJson("synthesizes every stack identically", () => {
+      expectSameSynth(driver, compat);
+    });
+
+    // also schedules the HCL matrix entry for this file
+    onlyHcl("synthesizes every stack identically as HCL", () => {
       expectSameSynth(driver, compat);
     });
   });
