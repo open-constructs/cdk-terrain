@@ -1,6 +1,7 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
 import { invalidOpenTofuEncryptionIdentifier } from "../errors";
+import { Token } from "../tokens/token";
 
 const KEY_PROVIDER_SYMBOL = Symbol.for("cdktf/OpenTofuKeyProvider");
 
@@ -37,6 +38,10 @@ export class OpenTofuKeyProvider {
   /**
    * A key provider of any type, with its attributes written as given. Nested objects are written as object
    * attributes, not blocks, and key providers as references to them.
+   *
+   * Nothing is checked: not the attributes, and not which OpenTofu version the type and attributes need. Secrets,
+   * such as an openbao `token` or an aws_kms `secret_key`, are written verbatim, so read them from a sensitive
+   * `TerraformVariable`, or declare the key provider in `TF_ENCRYPTION` and use {@link fromEnvironment}.
    * @param type - the key provider type, e.g. `aws_kms`
    * @param name - a name for the key provider, unique among key providers of the same type
    * @param config - the key provider's attributes, named as in the OpenTofu documentation
@@ -86,6 +91,12 @@ export class OpenTofuKeyProvider {
   public readonly _requires: Requirement[] = [];
 
   /**
+   * The attributes that hold a secret written as a literal, so it ends up in plain text in the settings file.
+   * @internal
+   */
+  public readonly _literalSecrets: string[] = [];
+
+  /**
    * @param type - the key provider type
    * @param name - a name for the key provider, unique among key providers of the same type
    * @param config - the key provider's attributes, named as OpenTofu names them; undefined for a key provider that is
@@ -113,6 +124,17 @@ export class OpenTofuKeyProvider {
 export function isKeyProvider(value: any): value is OpenTofuKeyProvider {
   return (
     typeof value === "object" && value !== null && KEY_PROVIDER_SYMBOL in value
+  );
+}
+
+/**
+ * Checks whether a value is a literal string, not a token or an HCL expression.
+ * @param value - the value
+ * @returns true for a literal
+ */
+export function isLiteral(value: string | undefined): boolean {
+  return (
+    value !== undefined && !Token.isUnresolved(value) && !/[$%]\{/.test(value)
   );
 }
 

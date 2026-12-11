@@ -1,7 +1,9 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
+import { invalidOpenTofuPbkdf2Passphrase } from "../../errors";
 import {
   attributes,
+  isLiteral,
   OpenTofuKeyProvider,
   OpenTofuKeyProviderBaseConfig,
   requirementsOf,
@@ -12,8 +14,8 @@ import {
  */
 export interface OpenTofuPbkdf2KeyProviderConfig extends OpenTofuKeyProviderBaseConfig {
   /**
-   * The passphrase, at least 16 characters long. Read it from a sensitive `TerraformVariable` instead of writing it
-   * into the code.
+   * The passphrase, at least 16 characters long. Read it from a sensitive `TerraformVariable`: a literal is written
+   * in plain text to the settings file, and synth warns about it.
    *
    * @default - the key comes from `chain`
    */
@@ -77,6 +79,10 @@ export class OpenTofuPbkdf2KeyProvider extends OpenTofuKeyProvider {
         "encryptedMetadataAlias",
       ]),
     );
+    if ((config.passphrase === undefined) === (config.chain === undefined)) {
+      throw invalidOpenTofuPbkdf2Passphrase(name);
+    }
+    if (isLiteral(config.passphrase)) this._literalSecrets.push("passphrase");
     this._requires.push(...requirementsOf(config));
     if (config.chain) {
       this._requires.push({

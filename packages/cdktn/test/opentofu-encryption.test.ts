@@ -413,6 +413,43 @@ test.each([false, true])(
   },
 );
 
+test.each<[string, (stack: TerraformStack) => string, string[]]>([
+  [
+    "a literal",
+    () => "a literal passphrase",
+    [
+      "key_provider.pbkdf2.main has a literal passphrase, which is written in plain text to the stack's settings file. Read it from a sensitive TerraformVariable, or declare the key provider in TF_ENCRYPTION and use OpenTofuKeyProvider.fromEnvironment.",
+    ],
+  ],
+  [
+    "a variable",
+    (stack) =>
+      new TerraformVariable(stack, "passphrase", { sensitive: true })
+        .stringValue,
+    [],
+  ],
+  [
+    "an HCL expression",
+    (stack) => {
+      new TerraformVariable(stack, "passphrase", { sensitive: true });
+      return "${var.passphrase}";
+    },
+    [],
+  ],
+])(
+  "warns about a passphrase only when it's %s, which is written in plain text",
+  (_, passphrase, expected) => {
+    const stack = stackTargeting({ opentofu: ">=1.8.0" });
+    OpenTofuEncryption.withKeys(stack, "encryption", {
+      keys: new OpenTofuPbkdf2KeyProvider("main", {
+        passphrase: passphrase(stack),
+      }),
+    });
+
+    expect(warnings(Testing.fullSynth(stack))).toEqual(expected);
+  },
+);
+
 test("warns that Terraform writes unencrypted state when the project also targets Terraform", () => {
   const stack = stackTargeting({ terraform: ">=1.5.7", opentofu: ">=1.8.0" });
   encryptWithPassphrase(stack);
@@ -610,6 +647,20 @@ test.each<[string, (stack: TerraformStack) => void, string]>([
       });
     },
     "The remote state data source at 'other/legacy' isn't in the stack at 'test'.",
+  ],
+  [
+    "a pbkdf2 key provider with neither passphrase nor chain",
+    () => new OpenTofuPbkdf2KeyProvider("main", {}),
+    'The pbkdf2 key provider "main" needs exactly one of passphrase and chain.',
+  ],
+  [
+    "a pbkdf2 key provider with both passphrase and chain",
+    () =>
+      new OpenTofuPbkdf2KeyProvider("main", {
+        passphrase: "a".repeat(16),
+        chain: OpenTofuKeyProvider.fromEnvironment("pbkdf2", "upstream"),
+      }),
+    'The pbkdf2 key provider "main" needs exactly one of passphrase and chain.',
   ],
   [
     "a remote state source without a data source or stack",

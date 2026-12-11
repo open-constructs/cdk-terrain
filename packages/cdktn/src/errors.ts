@@ -713,6 +713,11 @@ export const foreignOpenTofuRemoteStateSource = (
     `The remote state data source at '${dataSource}' isn't in the stack at '${stack}'. OpenTofuEncryption can only decrypt its own stack's data sources; use fromStack for another stack's outputs.`,
   );
 
+export const invalidOpenTofuPbkdf2Passphrase = (name: string) =>
+  new Error(
+    `The pbkdf2 key provider "${name}" needs exactly one of passphrase and chain.`,
+  );
+
 export const invalidOpenTofuEncryptionIdentifier = (value: string) =>
   new Error(
     `"${value}" isn't a valid OpenTofu encryption type or name. Use letters, digits, underscores and dashes, starting with a letter or underscore.`,

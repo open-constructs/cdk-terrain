@@ -253,6 +253,14 @@ export class TerraformElement extends Construct {
     return this._fqnToken;
   }
 
+  /**
+   * The element's address, e.g. `var.passphrase`, or undefined if it can't be referenced.
+   * @internal
+   */
+  public get _address(): string | undefined {
+    return this._elementType && `${this._elementType}.${this.friendlyUniqueId}`;
+  }
+
   private _friendlyUniqueId?: string;
 
   public get friendlyUniqueId() {

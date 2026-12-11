@@ -160,6 +160,10 @@ export class OpenTofuEncryption extends Construct {
   /**
    * Encrypts the stack's state and plan files with AES-GCM, and decrypts remote state the same way, e.g. for stacks
    * that share a passphrase.
+   *
+   * Unless `migrateFromUnencrypted` is set, remote state has no unencrypted fallback, so OpenTofu fails to read any
+   * unencrypted remote state the stack uses, including data sources for state that cdktn doesn't manage. Decrypt
+   * those differently with {@link addRemoteStateSource}.
    * @param scope - a stack, or a construct inside one, that doesn't have an OpenTofuEncryption yet
    * @param id - the construct id
    * @param options - the key provider, and whether existing unencrypted state is migrated
@@ -359,9 +363,7 @@ export class OpenTofuEncryption extends Construct {
       this.stack.node
         .findAll()
         .filter(TerraformElement.isTerraformElement)
-        .map(
-          (element) => `${element["_elementType"]}.${element.friendlyUniqueId}`,
-        ),
+        .map((element) => element._address),
     );
     const errors: string[] = [];
     const check = (
@@ -501,6 +503,13 @@ export class OpenTofuEncryption extends Construct {
 
   private block(): Block {
     const { keyProviders, methods } = this.used();
+    for (const keyProvider of keyProviders) {
+      for (const attribute of keyProvider._literalSecrets) {
+        Annotations.of(this).addWarning(
+          `key_provider.${keyProvider.type}.${keyProvider.name} has a literal ${attribute}, which is written in plain text to the stack's settings file. Read it from a sensitive TerraformVariable, or declare the key provider in TF_ENCRYPTION and use OpenTofuKeyProvider.fromEnvironment.`,
+        );
+      }
+    }
     const declarations = [
       ...keyProviders.map((keyProvider) =>
         declarationBlock(this, "key_provider", keyProvider),
