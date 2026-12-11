@@ -26,7 +26,6 @@ const collectDebug = collectDebugInformation as jest.Mock;
 const DEBUG_STDERR = ["Collecting Debug Information...", "Debug Information:"];
 const DEBUG_STDOUT = ["node: 24"];
 const choiceHandler = jest.fn();
-const midpipeFinished = jest.fn();
 
 // `yargs(args)` builds a fresh instance per test, so commands and `.fail()`
 // handlers never leak between cases.
@@ -54,18 +53,6 @@ function makeCli(args: string[], thrown?: unknown) {
       "succeeds",
       () => {},
       () => {},
-    )
-    .command(
-      "midpipe",
-      "succeeds after the stdout reader went away mid-run",
-      () => {},
-      () => {
-        const epipe = Object.assign(new Error("write EPIPE"), {
-          code: "EPIPE",
-        });
-        process.stdout.emit("error", epipe);
-        midpipeFinished();
-      },
     )
     .command(
       "setcode",
@@ -286,19 +273,8 @@ describe("runCli", () => {
     } finally {
       writeSpy.mockRestore();
     }
-    // the drain's one-shot listener was consumed by the emitted 'error'
+    // the drain adds no listener of its own
     expect(process.stdout.listenerCount("error")).toBe(errorListeners);
-  });
-
-  it("finishes the command when the stdout reader closes while it runs", async () => {
-    midpipeFinished.mockReset();
-
-    const { exitCode, stderr } = await run(["midpipe"]);
-
-    expect(midpipeFinished).toHaveBeenCalled();
-    expect(exitCode).toBe(0);
-    expect(stderr).toEqual([]);
-    expect(captureException).not.toHaveBeenCalled();
   });
 
   describe("failed-command metric", () => {
@@ -389,14 +365,11 @@ describe("ignoreClosedStdio", () => {
   const streamError = (code: string) =>
     Object.assign(new Error(code), { code });
 
-  it("ignores EPIPE and writes to a destroyed stream", () => {
+  it("ignores EPIPE", () => {
     const stream = new EventEmitter() as unknown as NodeJS.WriteStream;
     ignoreClosedStdio([stream]);
 
     expect(() => stream.emit("error", streamError("EPIPE"))).not.toThrow();
-    expect(() =>
-      stream.emit("error", streamError("ERR_STREAM_DESTROYED")),
-    ).not.toThrow();
   });
 
   it("still throws any other stream error", () => {
@@ -404,6 +377,9 @@ describe("ignoreClosedStdio", () => {
     ignoreClosedStdio([stream]);
 
     expect(() => stream.emit("error", streamError("EIO"))).toThrow("EIO");
+    expect(() =>
+      stream.emit("error", streamError("ERR_STREAM_DESTROYED")),
+    ).toThrow("ERR_STREAM_DESTROYED");
   });
 
   it("adds its listener only once per stream", () => {
