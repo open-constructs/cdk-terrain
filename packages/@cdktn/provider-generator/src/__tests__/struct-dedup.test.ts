@@ -1,6 +1,7 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
 import * as fs from "fs-extra";
+import * as os from "os";
 import * as path from "path";
 import * as ts from "typescript";
 import { generateProviderBindingsFromSchema } from "..";
@@ -639,5 +640,165 @@ describe("CDKTN_STRUCT_DEDUP_MODE", () => {
     await expect(generate("bogus")).rejects.toThrow(
       'Unknown CDKTN_STRUCT_DEDUP_MODE "bogus" (expected "full" or "compat")',
     );
+  });
+});
+
+// Runs `fn` with CDKTN_STRUCT_DEDUP_REGISTRY set to `file`.
+async function withRegistry<T>(file: string, fn: () => Promise<T>): Promise<T> {
+  const previous = process.env.CDKTN_STRUCT_DEDUP_REGISTRY;
+  process.env.CDKTN_STRUCT_DEDUP_REGISTRY = file;
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) delete process.env.CDKTN_STRUCT_DEDUP_REGISTRY;
+    else process.env.CDKTN_STRUCT_DEDUP_REGISTRY = previous;
+  }
+}
+
+// One resource across provider releases: v2 adds a shorter-named copy of the
+// shape, v3 changes the owner's own shape, v4 gives `odd` that shape too.
+const release = (owner: AttributeType, extra: string[], odd = "number") => {
+  const r = new S()
+    .listBlock({
+      name: "long_name_a",
+      block: leaf("v", owner),
+      minItems: 0,
+      maxItems: 9,
+    })
+    .listBlock({
+      name: "long_name_b",
+      block: leaf("v", "string"),
+      minItems: 0,
+      maxItems: 9,
+    })
+    .listBlock({
+      name: "odd",
+      block: leaf("v", odd as AttributeType),
+      minItems: 0,
+      maxItems: 9,
+    });
+  for (const name of extra) {
+    r.listBlock({ name, block: leaf("v", "string"), minItems: 0, maxItems: 9 });
+  }
+  return schema({
+    name: "dedup",
+    provider: new S().build(),
+    dataSources: {},
+    resources: { rel: r.build() },
+  });
+};
+const v1 = release("string", []);
+const v2 = release("string", ["s"]);
+const v3 = release("number", ["s"]);
+const v4 = release("string", [], "string");
+
+describe("CDKTN_STRUCT_DEDUP_REGISTRY", () => {
+  let dir: string;
+  let file: string;
+  const read = () => fs.readFileSync(file, "utf8");
+  // Owners are the structs that keep their classes; compat duplicates keep
+  // only their interface and delegating mappers.
+  const owners = (classes: Set<string>) =>
+    [...classes]
+      .filter((c) => c.endsWith("OutputReference"))
+      .map((c) => c.slice(0, -"OutputReference".length))
+      .sort();
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "registry-"));
+    file = path.join(dir, "struct-registry.txt");
+  });
+  afterEach(() => fs.removeSync(dir));
+
+  it("seeds a missing file without changing the output", async () => {
+    const plain = await generate("compat", v1);
+    const seeded = await withRegistry(file, () => generate("compat", v1));
+    expect(seeded.files).toEqual(plain.files);
+    expect(read()).toBe(
+      ["# cdktn struct registry v1", ...owners(seeded.classes), ""].join(
+        "\n",
+      ),
+    );
+  });
+
+  it("round-trips unchanged", async () => {
+    const first = await withRegistry(file, () => generate("compat", v1));
+    const text = read();
+    const second = await withRegistry(file, () => generate("compat", v1));
+    expect(second.files).toEqual(first.files);
+    expect(read()).toBe(text);
+  });
+
+  it.each(["compat", "full"])(
+    "%s keeps an owner when a shorter name joins its shape",
+    async (mode) => {
+      await withRegistry(file, () => generate(mode, v1));
+      const pinned = await withRegistry(file, () => generate(mode, v2));
+      const fresh = await generate(mode, v2);
+      expect(pinned.classes).toContain("RelLongNameAOutputReference");
+      expect(pinned.classes).not.toContain("RelSOutputReference");
+      // without the registry the shorter name takes over
+      expect(fresh.classes).not.toContain("RelLongNameAOutputReference");
+    },
+  );
+
+  it("re-elects only when the owner's own shape changes", async () => {
+    await withRegistry(file, () => generate("compat", v1));
+    await withRegistry(file, () => generate("compat", v2));
+    const { classes } = await withRegistry(file, () =>
+      generate("compat", v3),
+    );
+    expect(classes).toContain("RelLongNameAOutputReference");
+    expect(classes).toContain("RelSOutputReference");
+    expect(classes).not.toContain("RelLongNameBOutputReference");
+  });
+
+  it("only grows", async () => {
+    const seen: string[][] = [];
+    for (const v of [v1, v2, v3, v1]) {
+      await withRegistry(file, () => generate("compat", v));
+      seen.push(read().split("\n").slice(1, -1));
+    }
+    seen.reduce((prev, cur) => {
+      expect(prev.filter((n) => !cur.includes(n))).toEqual([]);
+      return cur;
+    });
+  });
+
+  it.each(["compat", "full"])(
+    "%s keeps two registered owners of one shape, and type-checks",
+    async (mode) => {
+      await withRegistry(file, () => generate(mode, v1));
+      const { classes } = await withRegistry(file, () => generate(mode, v4));
+      expect(classes).toContain("RelLongNameAOutputReference");
+      expect(classes).toContain("RelOddOutputReference");
+      expect(classes).not.toContain("RelLongNameBOutputReference");
+      expect(
+        await withRegistry(file, () => typeErrors(mode, v4, "dedup")),
+      ).toEqual([]);
+    },
+  );
+
+  it("requires a dedup mode", async () => {
+    await expect(
+      withRegistry(file, () => generate(undefined, v1)),
+    ).rejects.toThrow(
+      "CDKTN_STRUCT_DEDUP_REGISTRY is set but CDKTN_STRUCT_DEDUP_MODE is not",
+    );
+  });
+
+  it.each([
+    ["an unknown header", "# cdktn struct registry v2\nRelOdd\n", "line 1"],
+    [
+      "a line that is not a name",
+      "# cdktn struct registry v1\nRel Odd\n",
+      ":2:",
+    ],
+  ])("rejects %s and leaves the file alone", async (_, text, where) => {
+    fs.writeFileSync(file, text);
+    await expect(
+      withRegistry(file, () => generate("compat", v1)),
+    ).rejects.toThrow(where);
+    expect(read()).toBe(text);
   });
 });

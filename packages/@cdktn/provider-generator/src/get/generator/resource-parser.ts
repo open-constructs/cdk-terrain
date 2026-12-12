@@ -29,6 +29,7 @@ import {
 } from "./models";
 import { detectAttributeLoops } from "./loop-detection";
 import { deduplicateStructs } from "./struct-dedup";
+import { StructRegistry } from "./struct-registry";
 import { shouldSkipAttribute } from "./skipped-attributes";
 
 // Can't be used in expressions like "export * as <keyword> from ... "
@@ -135,6 +136,17 @@ function readDedupMode(): DedupMode | undefined {
   return mode;
 }
 
+function readStructRegistry(mode?: DedupMode): StructRegistry | undefined {
+  const file = process.env.CDKTN_STRUCT_DEDUP_REGISTRY;
+  if (!file) return undefined;
+  if (!mode) {
+    throw new Error(
+      "CDKTN_STRUCT_DEDUP_REGISTRY is set but CDKTN_STRUCT_DEDUP_MODE is not",
+    );
+  }
+  return StructRegistry.load(file);
+}
+
 class Parser {
   private structs = new Array<Struct>();
 
@@ -143,6 +155,7 @@ class Parser {
     private usedBaseNames: Map<string, string>,
     private targetVersions?: TerraformTargetVersions,
     private dedupMode?: DedupMode,
+    private structRegistry?: StructRegistry,
   ) {}
 
   private uniqueClassName(className: string): string {
@@ -302,7 +315,11 @@ class Parser {
 
     if (this.dedupMode) {
       const compatible = this.dedupMode === "compat";
-      const removedStructs = deduplicateStructs(attributes, compatible);
+      const removedStructs = deduplicateStructs(
+        attributes,
+        compatible,
+        this.structRegistry,
+      );
       if (compatible) {
         removedStructs.forEach((winner, st) => (st.sharesWith = winner));
       } else {
@@ -758,6 +775,7 @@ export class ResourceParser {
   private uniqueBaseNames: Map<string, string> = new Map();
   private resources: Record<string, ResourceModel> = {};
   private readonly dedupMode = readDedupMode();
+  private readonly structRegistry = readStructRegistry(this.dedupMode);
 
   constructor(private readonly targetVersions?: TerraformTargetVersions) {}
 
@@ -777,6 +795,7 @@ export class ResourceParser {
       this.uniqueBaseNames,
       this.targetVersions,
       this.dedupMode,
+      this.structRegistry,
     );
     const resource = parser.resourceFrom(
       fqpn,
@@ -787,6 +806,11 @@ export class ResourceParser {
     );
     this.resources[type] = resource;
     return resource;
+  }
+
+  /** Writes the struct registry, if one is in use. */
+  public saveStructRegistry() {
+    this.structRegistry?.save();
   }
 
   // Used by convert to determine the right name for a class

@@ -162,6 +162,7 @@ export class TerraformProviderGenerator {
 
     const providerVersion = this.schema.provider_versions?.[fqpn];
     this.emitProvider(fqpn, providerVersion, providerConstraint);
+    this.resourceParser.saveStructRegistry();
     this.versions[fqpn] = providerVersion;
   }
 
