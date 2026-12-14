@@ -6,6 +6,8 @@ import { resolve } from "./_tokens";
 import { ESCAPE_LITERAL_TEMPLATE_KEYS } from "./features";
 import { escapeLiteralTemplateKeyText } from "./tokens/private/encoding";
 import { Tokenization } from "./tokens/token";
+import { IForeignTokenResolver } from "./tokens/resolvable";
+import { ForeignTokenResolvers } from "./tokens/private/foreign-token-resolvers";
 
 import { TerraformElement } from "./terraform-element";
 import { deepMerge } from "./util";
@@ -161,6 +163,8 @@ export class TerraformStack extends Construct {
    */
   private readonly _usedProviderFunctions = new Set<string>();
 
+  private readonly foreignTokenResolvers: IForeignTokenResolver[] = [];
+
   constructor(scope: Construct, id: string) {
     super(scope, id);
 
@@ -227,6 +231,43 @@ export class TerraformStack extends Construct {
    */
   public _getUsedProviderFunctions(): string[] {
     return Array.from(this._usedProviderFunctions);
+  }
+
+  /**
+   * Registers a resolver for tokens created by another token system, scoped
+   * to this stack: it applies only to values resolved in this stack, and
+   * lives as long as the stack does.
+   *
+   * Resolvers registered on the stack are asked before the process-global
+   * ones of `Tokenization.registerForeignTokenResolver`, in registration
+   * order. Registering the same resolver object twice has no effect. Use this
+   * when a resolver is created per stack or per synth, for example when
+   * binding a hosted stack (see `attachToHost`), so registrations don't pile
+   * up across synths in one process.
+   *
+   * @experimental
+   */
+  public registerForeignTokenResolver(resolver: IForeignTokenResolver): void {
+    if (!this.foreignTokenResolvers.includes(resolver)) {
+      this.foreignTokenResolvers.push(resolver);
+    }
+    ForeignTokenResolvers.enableScoped(TerraformStack.scopedResolvers);
+  }
+
+  /**
+   * The resolvers registered on the stack that owns `scope`, found the way
+   * `TerraformStack.of` finds it; none when `scope` is in no stack.
+   */
+  private static scopedResolvers(
+    scope: IConstruct,
+  ): readonly IForeignTokenResolver[] {
+    for (let c: IConstruct | undefined = scope; c; c = c.node.scope) {
+      const stack: TerraformStack | undefined = TerraformStack.isStack(c)
+        ? c
+        : (c as any)[STACK_HOST_SYMBOL];
+      if (stack) return stack.foreignTokenResolvers;
+    }
+    return [];
   }
 
   /**

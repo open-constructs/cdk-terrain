@@ -8,6 +8,7 @@ import {
   Aspects,
   HostedSynthesis,
   IAspect,
+  IForeignTokenResolver,
   S3Backend,
   TerraformAsset,
   TerraformElement,
@@ -161,6 +162,30 @@ describe("a TerraformStack hosted in a foreign construct tree", () => {
     expect(tf.resource.test_resource[back.friendlyUniqueId].name).toEqual(
       `\${test_resource.${outside.friendlyUniqueId}.id}`,
     );
+  });
+
+  test("applies a foreign token resolver registered on the stack to elements outside it, and not in another host", () => {
+    const resolver: IForeignTokenResolver = {
+      claimsString: (s) => s.includes("<foreign>"),
+      claimsNumber: () => false,
+      claimsList: () => false,
+      resolve: (s: string) => s.replace("<foreign>", "translated"),
+    };
+    const root = new ForeignRoot();
+    const host = new Construct(root, "Host");
+    const stack = hostedStack(host);
+    stack.registerForeignTokenResolver(resolver);
+    new TestResource(new Construct(host, "S"), "outside", {
+      name: "a-<foreign>",
+    });
+    const other = new Construct(root, "OtherHost");
+    const otherStack = hostedStack(other, "TfOther");
+    new TestResource(new Construct(other, "S"), "elsewhere", {
+      name: "b-<foreign>",
+    });
+
+    expect(names(synth(stack).tf)).toEqual(["a-translated"]);
+    expect(names(synth(otherStack).tf)).toEqual(["b-<foreign>"]);
   });
 
   test("finds a provider and a backend under the host, outside the stack", () => {
