@@ -9,10 +9,13 @@ import {
   HostedSynthesis,
   IAspect,
   IForeignTokenResolver,
+  OpenTofuEncryption,
+  OpenTofuPbkdf2KeyProvider,
   S3Backend,
   TerraformAsset,
   TerraformElement,
   TerraformStack,
+  TerraformVariable,
 } from "../src";
 import { TestProvider, TestResource } from "./helper";
 import { createTmpHelper } from "./helper/tmp";
@@ -360,5 +363,57 @@ describe("host nesting", () => {
     expect(() => TerraformStack.attachToHost(innerHost, innerStack)).toThrow(
       /Cannot attach the TerraformStack at .*Inner/,
     );
+  });
+});
+
+describe("OpenTofuEncryption under the host, outside the stack", () => {
+  const tofuHost = () => {
+    const root = new ForeignRoot();
+    root.node.setContext("targetVersions", { opentofu: ">=1.8.0" });
+    return new Construct(root, "Host");
+  };
+  const encrypt = (scope: Construct, passphrase: string) =>
+    OpenTofuEncryption.withKeys(scope, "encryption", {
+      keys: new OpenTofuPbkdf2KeyProvider("main", { passphrase }),
+    });
+  const passphrase = (scope: Construct) =>
+    new TerraformVariable(scope, "passphrase", { sensitive: true });
+  const usesVariable = (variable: TerraformVariable) => ({
+    pbkdf2: { main: { passphrase: `\${var.${variable.friendlyUniqueId}}` } },
+  });
+  const keyProviders = (stack: TerraformStack) =>
+    JSON.parse(
+      fs.readFileSync(
+        path.join(synth(stack).outdir, "stacks", "Tf", "settings.tofu.json"),
+        "utf8",
+      ),
+    ).terraform.encryption.key_provider;
+
+  test("writes the encryption block of the hosted stack", () => {
+    const host = tofuHost();
+    const stack = hostedStack(host);
+    const variable = passphrase(stack);
+    encrypt(new Construct(host, "Sec"), variable.stringValue);
+
+    expect(keyProviders(stack)).toEqual(usesVariable(variable));
+  });
+
+  test("rejects a second encryption under the same host", () => {
+    const host = tofuHost();
+    hostedStack(host);
+    encrypt(new Construct(host, "A"), "${var.p}");
+
+    expect(() => encrypt(new Construct(host, "B"), "${var.p}")).toThrow(
+      /The stack at 'Host\/Tf' already has an OpenTofuEncryption/,
+    );
+  });
+
+  test("accepts a key provider input from a variable declared under the host", () => {
+    const host = tofuHost();
+    const stack = hostedStack(host);
+    const variable = passphrase(new Construct(host, "Vars"));
+    encrypt(stack, variable.stringValue);
+
+    expect(keyProviders(stack)).toEqual(usesVariable(variable));
   });
 });
