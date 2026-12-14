@@ -254,6 +254,45 @@ const copied = schema({
   resources: { copied: copies.build() },
 });
 
+// Object attributes and nested collections store other class kinds than blocks.
+const attrs = schema({
+  name: "dedup",
+  provider: new S().build(),
+  dataSources: {},
+  resources: {
+    attrs: new S()
+      .attribute({ name: "obj_a", type: ["object", { v: "string" }] })
+      .attribute({ name: "obj_b", type: ["object", { v: "string" }] })
+      .attribute({ name: "map_a", type: ["map", ["object", { v: "string" }]] })
+      .attribute({ name: "map_b", type: ["map", ["object", { v: "string" }]] })
+      .attribute({
+        name: "ll_a",
+        type: ["list", ["list", ["object", { v: "string" }]]],
+      })
+      .attribute({
+        name: "ll_b",
+        type: ["list", ["list", ["object", { v: "string" }]]],
+      })
+      .attribute({
+        name: "lm_a",
+        type: ["list", ["map", ["object", { v: "string" }]]],
+      })
+      .attribute({
+        name: "lm_b",
+        type: ["list", ["map", ["object", { v: "string" }]]],
+      })
+      .attribute({
+        name: "ml_a",
+        type: ["map", ["list", ["object", { v: "string" }]]],
+      })
+      .attribute({
+        name: "ml_b",
+        type: ["map", ["list", ["object", { v: "string" }]]],
+      })
+      .build(),
+  },
+});
+
 interface Exports {
   files: Map<string, string>;
   interfaces: Map<string, string>;
@@ -318,43 +357,80 @@ function generate(
   });
 }
 
-// Type-checks generated bindings the way jsii compiles them (strict, no unused locals).
+// Compiles generated bindings the way jsii does (strict, no unused locals).
+function compile(root: string): ts.Program {
+  const cdktn = path.dirname(require.resolve("cdktn/package.json"));
+  const constructs = path.dirname(
+    require.resolve("constructs/package.json", { paths: [cdktn] }),
+  );
+  const files = fs
+    .readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => path.join(root, f));
+  return ts.createProgram(files, {
+    noEmit: true,
+    strict: true,
+    noUnusedLocals: true,
+    skipLibCheck: true,
+    types: ["node"],
+    typeRoots: [
+      path.dirname(path.dirname(require.resolve("@types/node/package.json"))),
+    ],
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    paths: {
+      cdktn: [path.join(cdktn, "lib/index.d.ts")],
+      constructs: [path.join(constructs, "lib/index.d.ts")],
+    },
+  });
+}
+
 function typeErrors(
   mode: string,
   provider: typeof fixture,
   providerName: string,
 ): Promise<string[]> {
-  const cdktn = path.dirname(require.resolve("cdktn/package.json"));
-  const constructs = path.dirname(
-    require.resolve("constructs/package.json", { paths: [cdktn] }),
-  );
-  return withBindings(mode, provider, providerName, (root) => {
-    const files = fs
-      .readdirSync(root, { recursive: true, encoding: "utf8" })
-      .filter((f) => f.endsWith(".ts"))
-      .map((f) => path.join(root, f));
-    const program = ts.createProgram(files, {
-      noEmit: true,
-      strict: true,
-      noUnusedLocals: true,
-      skipLibCheck: true,
-      types: ["node"],
-      typeRoots: [
-        path.dirname(path.dirname(require.resolve("@types/node/package.json"))),
-      ],
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      paths: {
-        cdktn: [path.join(cdktn, "lib/index.d.ts")],
-        constructs: [path.join(constructs, "lib/index.d.ts")],
-      },
-    });
-    return ts
-      .getPreEmitDiagnostics(program)
+  return withBindings(mode, provider, providerName, (root) =>
+    ts
+      .getPreEmitDiagnostics(compile(root))
       .map((d) =>
         ts.flattenDiagnosticMessageText(d.messageText, "\n").slice(0, 200),
-      );
+      ),
+  );
+}
+
+// `Class.fooInput` -> the getter's checked return type.
+function inputGetterTypes(
+  mode: string | undefined,
+  provider: typeof fixture,
+): Promise<Map<string, string>> {
+  return withBindings(mode, provider, "dedup", (root) => {
+    const program = compile(root);
+    const checker = program.getTypeChecker();
+    const types = new Map<string, string>();
+    for (const file of program.getSourceFiles()) {
+      if (!file.fileName.startsWith(root)) continue;
+      for (const cls of file.statements.filter(ts.isClassDeclaration)) {
+        for (const member of cls.members) {
+          if (
+            !ts.isGetAccessor(member) ||
+            !/Input$/.test(member.name.getText())
+          )
+            continue;
+          const sig = checker.getSignatureFromDeclaration(member)!;
+          types.set(
+            `${cls.name!.text}.${member.name.getText()}`,
+            checker.typeToString(
+              checker.getReturnTypeOfSignature(sig),
+              undefined,
+              ts.TypeFormatFlags.NoTruncation,
+            ),
+          );
+        }
+      }
+    }
+    return types;
   });
 }
 
@@ -498,6 +574,22 @@ describe("CDKTN_STRUCT_DEDUP_MODE", () => {
   });
 
   it.each([
+    ["fixture", fixture],
+    ["trees", trees],
+    ["attrs", attrs],
+  ] as const)(
+    "compat keeps every *Input getter type for %s",
+    async (_, provider) => {
+      const before = await inputGetterTypes(undefined, provider);
+      const after = await inputGetterTypes("compat", provider);
+      expect(after.size).toBeGreaterThan(0);
+      expect(after).toEqual(
+        new Map([...after.keys()].map((k) => [k, before.get(k)])),
+      );
+    },
+  );
+
+  it.each([
     ["full", "fixture", fixture, "dedup"],
     ["full", "lookalikes", lookalikes, "aws"],
     ["full", "wide", wide, "dedup"],
@@ -509,6 +601,7 @@ describe("CDKTN_STRUCT_DEDUP_MODE", () => {
     ["compat", "copied", copied, "dedup"],
     ["compat", "wrappers", wrappers, "dedup"],
     ["compat", "trees", trees, "dedup"],
+    ["compat", "attrs", attrs, "dedup"],
   ] as const)(
     "%s output for %s type-checks",
     async (mode, _, provider, name) => {

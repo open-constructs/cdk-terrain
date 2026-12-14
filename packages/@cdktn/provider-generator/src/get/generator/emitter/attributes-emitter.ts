@@ -6,11 +6,24 @@ import {
   CollectionAttributeTypeModel,
   describeTerraformType,
 } from "../models";
+import { structTypeModelOf } from "../models/attribute-type-model";
 import { CUSTOM_DEFAULTS } from "../custom-defaults";
 import { sanitizedComment } from "../sanitized-comments";
 
 function titleCase(value: string) {
   return value[0].toUpperCase() + value.slice(1);
+}
+
+// Compat dedup stores the canonical struct's class; annotate the type the
+// declared one would have inferred, so typed-language signatures don't change.
+function declaredInputType(att: AttributeModel): string {
+  const holder = structTypeModelOf(att.type);
+  if (att.setterType._type !== "stored_class" || !holder?.declaredStruct) {
+    return "";
+  }
+  const resolvable =
+    att.type === holder && !holder.struct.isClass ? " | cdktn.IResolvable" : "";
+  return `: ${att.type.inputTypeDefinition}${resolvable} | undefined`;
 }
 
 export class AttributesEmitter {
@@ -117,7 +130,7 @@ export class AttributesEmitter {
     if (hasInputMethod) {
       this.code.line(`// Temporarily expose input value. Use with caution.`);
       this.code.openBlock(
-        `public get ${this.getInputName(att, escapeInput)}()`,
+        `public get ${this.getInputName(att, escapeInput)}()${declaredInputType(att)}`,
       );
 
       if (setterType._type === "stored_class") {

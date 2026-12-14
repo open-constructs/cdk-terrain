@@ -120,7 +120,9 @@ export function deduplicateStructs(
   for (const bucket of bySignature.values()) {
     if (bucket.length < 2) continue;
     // PLACEHOLDER NAMING: shortest name, lexicographic tie-break. Not stable
-    // across provider releases; the shape -> name registry is the fix.
+    // across provider releases: a new winner renames types under full and
+    // removes the old winner's classes and mappers under compat. The
+    // shape -> name registry is the fix.
     const winner = [...bucket].sort(
       // code-unit order: localeCompare follows the runtime locale
       (a, b) =>
