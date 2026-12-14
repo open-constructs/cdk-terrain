@@ -10,6 +10,21 @@ import { AttributeModel } from "../models/attribute-model";
 import { structTypeModelOf } from "../models/attribute-type-model";
 import { sanitizedComment } from "../sanitized-comments";
 
+function mapperOutputReference(struct: Struct): string {
+  return struct.isSingleItem && !struct.isProvider
+    ? `${struct.outputReferenceName} | `
+    : "";
+}
+
+function sharedMapperImports(winner: Struct): string[] {
+  const ref = mapperOutputReference(winner);
+  return [
+    winner.mapperName,
+    winner.hclMapperName,
+    ...(ref ? [winner.outputReferenceName] : []),
+  ];
+}
+
 export class StructEmitter {
   attributesEmitter: AttributesEmitter;
   private readonly importExtension: string;
@@ -78,7 +93,18 @@ export class StructEmitter {
     }
     this.code.closeBlock();
 
-    if (!(struct instanceof ConfigStruct) && !struct.interfaceOnly) {
+    if (struct.sharesWith) {
+      this.emitSharedMapper(
+        struct,
+        struct.mapperName,
+        struct.sharesWith.mapperName,
+      );
+      this.emitSharedMapper(
+        struct,
+        struct.hclMapperName,
+        struct.sharesWith.hclMapperName,
+      );
+    } else if (!(struct instanceof ConfigStruct)) {
       this.emitToTerraformFunction(struct);
       this.emitToHclTerraformFunction(struct);
     }
@@ -143,6 +169,12 @@ export class StructEmitter {
 
       // find all structs that need to be imported in this file
       structs.forEach((struct) => {
+        const winner = struct.sharesWith;
+        if (winner && structImports[winner.name] !== structFilename) {
+          (structsToImport[structImports[winner.name]] ??= []).push(
+            ...sharedMapperImports(winner),
+          );
+        }
         struct.attributes.forEach((att) => {
           const attTypeStruct = att.type.struct;
           if (!attTypeStruct) return;
@@ -178,6 +210,7 @@ export class StructEmitter {
         structs.some(
           (s) =>
             !s.interfaceOnly ||
+            !s.isClass || // its mappers take cdktn.IResolvable
             s.assignableAttributes.some((a) =>
               a.typeDefinition.includes("cdktn."),
             ),
@@ -628,14 +661,22 @@ export class StructEmitter {
     this.code.closeBlock();
   }
 
+  // A single item's own OutputReference is gone; its getter returns the winner's.
+  private emitSharedMapper(struct: Struct, name: string, target: string) {
+    this.code.line();
+    this.code.openBlock(
+      `export function ${name}(struct?: ${mapperOutputReference(struct.sharesWith!)}${struct.name}${!struct.isClass ? " | cdktn.IResolvable" : ""}): any`,
+    );
+    this.code.line(`return ${target}(struct);`);
+    this.code.closeBlock();
+  }
+
   private emitToHclTerraformFunction(struct: Struct) {
     this.code.line();
     this.code.openBlock(
-      `export function ${downcaseFirst(struct.name)}ToHclTerraform(struct?: ${
-        struct.isSingleItem && !struct.isProvider
-          ? `${struct.name}OutputReference | `
-          : ""
-      }${struct.name}${!struct.isClass ? " | cdktn.IResolvable" : ""}): any`,
+      `export function ${downcaseFirst(struct.name)}ToHclTerraform(struct?: ${mapperOutputReference(
+        struct,
+      )}${struct.name}${!struct.isClass ? " | cdktn.IResolvable" : ""}): any`,
     );
     this.code.line(
       `if (!cdktn.canInspect(struct) || cdktn.Tokenization.isResolvable(struct)) { return struct; }`,
@@ -671,11 +712,9 @@ export class StructEmitter {
   private emitToTerraformFunction(struct: Struct) {
     this.code.line();
     this.code.openBlock(
-      `export function ${downcaseFirst(struct.name)}ToTerraform(struct?: ${
-        struct.isSingleItem && !struct.isProvider
-          ? `${struct.name}OutputReference | `
-          : ""
-      }${struct.name}${!struct.isClass ? " | cdktn.IResolvable" : ""}): any`,
+      `export function ${downcaseFirst(struct.name)}ToTerraform(struct?: ${mapperOutputReference(
+        struct,
+      )}${struct.name}${!struct.isClass ? " | cdktn.IResolvable" : ""}): any`,
     );
     this.code.line(
       `if (!cdktn.canInspect(struct) || cdktn.Tokenization.isResolvable(struct)) { return struct; }`,

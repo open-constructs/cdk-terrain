@@ -304,7 +304,7 @@ class Parser {
       const compatible = this.dedupMode === "compat";
       const removedStructs = deduplicateStructs(attributes, compatible);
       if (compatible) {
-        removedStructs.forEach((st) => (st.interfaceOnly = true));
+        removedStructs.forEach((winner, st) => (st.sharesWith = winner));
       } else {
         this.structs = this.structs.filter((st) => !removedStructs.has(st));
       }

@@ -99,11 +99,11 @@ function repoint(
   }
 }
 
-/** @returns structs that are no longer referenced (compat: interface-only). */
+/** @returns each struct that is no longer referenced, mapped to its winner. */
 export function deduplicateStructs(
   attributes: AttributeModel[],
   compatible = false,
-): Set<Struct> {
+): Map<Struct, Struct> {
   const all = new Set<Struct>();
   collect(attributes, all);
 
@@ -116,13 +116,13 @@ export function deduplicateStructs(
   }
 
   const canonical = new Map<Struct, Struct>();
-  const removed = new Set<Struct>();
+  const removed = new Map<Struct, Struct>();
   for (const bucket of bySignature.values()) {
     if (bucket.length < 2) continue;
     // PLACEHOLDER NAMING: shortest name, lexicographic tie-break. Not stable
     // across provider releases: a new winner renames types under full and
-    // removes the old winner's classes and mappers under compat. The
-    // shape -> name registry is the fix.
+    // removes the old winner's classes under compat. The shape -> name
+    // registry is the fix.
     const winner = [...bucket].sort(
       // code-unit order: localeCompare follows the runtime locale
       (a, b) =>
@@ -131,7 +131,7 @@ export function deduplicateStructs(
     )[0];
     for (const struct of bucket) {
       canonical.set(struct, winner);
-      if (struct !== winner) removed.add(struct);
+      if (struct !== winner) removed.set(struct, winner);
     }
   }
 

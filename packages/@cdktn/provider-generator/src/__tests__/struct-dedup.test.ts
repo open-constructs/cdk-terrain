@@ -236,16 +236,21 @@ const wide = schema({
   },
 });
 
-// One shape copied enough times that, once compat makes the copies
-// interface-only, the last shard holds nothing but plain interfaces.
+// Two shapes, a list and a single item, copied across several shards. The
+// single items' wrappers don't use cdktn, so the last shard doesn't either.
 const copies = new S();
-for (let i = 0; i <= 500; i++) {
-  copies.listBlock({
-    name: `dup_${String(i).padStart(3, "0")}`,
-    block: leaf("v", "string"),
-    minItems: 0,
-    maxItems: 9,
-  });
+for (const [prefix, maxItems] of [
+  ["dup", 9],
+  ["one", 1],
+] as const) {
+  for (let i = 0; i <= 500; i++) {
+    copies.listBlock({
+      name: `${prefix}_${String(i).padStart(3, "0")}`,
+      block: leaf("v", "string"),
+      minItems: 0,
+      maxItems,
+    });
+  }
 }
 const copied = schema({
   name: "dedup",
@@ -501,10 +506,31 @@ describe("CDKTN_STRUCT_DEDUP_MODE", () => {
     expect(compat.interfaces).toEqual(off.interfaces);
   });
 
-  it("compat emits only the classes and mappers full keeps", () => {
+  it("compat emits the classes full keeps and every mapper off emits", () => {
     expect(compat.classes).toEqual(full.classes);
-    expect(compat.functions).toEqual(full.functions);
+    expect(compat.functions).toEqual(off.functions);
     expect(compat.classes.size).toBeLessThan(off.classes.size);
+  });
+
+  it("compat's duplicate mappers return what the winner's return", () => {
+    const { outputText } = ts.transpileModule(
+      compat.files.get("shapes/index.ts")!,
+      { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+    );
+    const mod: Record<string, (s: unknown) => unknown> = {};
+    new Function("exports", "require", outputText)(mod, require);
+    for (const [dup, winner, input] of [
+      ["shapesSameB", "shapesSameA", { v: "x" }],
+      ["shapesOneB", "shapesOneA", { u: "x" }],
+      ["shapesTwinB", "shapesTwinA", { inner: [{ w: true }] }],
+    ] as const) {
+      for (const kind of ["ToTerraform", "ToHclTerraform"]) {
+        expect(mod[dup + kind](input)).toEqual(mod[winner + kind](input));
+      }
+      expect(mod[dup + "ToHclTerraform"](input)).not.toEqual(
+        mod[dup + "ToTerraform"](input),
+      );
+    }
   });
 
   it.each(["full", "compat"])(
