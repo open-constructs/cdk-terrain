@@ -28,7 +28,9 @@ export async function generateProviderBindingsFromSchema(
   options?: GenerateJSIIOptions,
 ): Promise<void> {
   const code = new CodeMaker();
-  const structRegistry = readStructRegistry();
+  const structRegistry = readStructRegistry(
+    Object.keys(schemaJSON.provider_schemas ?? {}),
+  );
   const generator = new TerraformProviderGenerator(code, schemaJSON, {
     structRegistry,
   });

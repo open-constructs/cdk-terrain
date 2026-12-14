@@ -845,7 +845,12 @@ a NODE_OPTIONS variable, we won't override it. Hence, the provider generation mi
     const targets = constraintsToGenerate.map((constraint) =>
       ConstructsMakerTarget.from(constraint, this.options.targetLanguage),
     );
-    this.structRegistry = readStructRegistry();
+    this.structRegistry = readStructRegistry(
+      allConstraints
+        .map((c) => ConstructsMakerTarget.from(c, this.options.targetLanguage))
+        .filter((t) => t.isProvider)
+        .map((t) => t.name),
+    );
 
     const endSchemaTimer = logTimespan("Gathering schema");
     const schemas = await this.getSchemas(constraintsToGenerate);

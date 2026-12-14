@@ -795,6 +795,24 @@ describe("CDKTN_STRUCT_DEDUP_REGISTRY", () => {
     },
   );
 
+  it("serves only one provider", async () => {
+    const other = release("number", []);
+    const both = {
+      ...v1,
+      provider_schemas: {
+        ...v1.provider_schemas,
+        "registry.terraform.io/cdktf/other":
+          other.provider_schemas!["registry.terraform.io/cdktf/dedup"],
+      },
+    };
+    await expect(
+      withRegistry(file, () => generate("compat", both)),
+    ).rejects.toThrow(
+      "CDKTN_STRUCT_DEDUP_REGISTRY serves one provider, but this run has 2",
+    );
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("requires a dedup mode", async () => {
     await expect(
       withRegistry(file, () => generate(undefined, v1)),

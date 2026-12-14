@@ -138,9 +138,12 @@ function readDedupMode(): DedupMode | undefined {
 
 /**
  * Loads CDKTN_STRUCT_DEDUP_REGISTRY. Callers load it once per run and save it
- * only after the bindings are written.
+ * only after the bindings are written. It holds bare struct names, which
+ * collide across providers, so it serves exactly one provider.
  */
-export function readStructRegistry(): StructRegistry | undefined {
+export function readStructRegistry(
+  providers: string[],
+): StructRegistry | undefined {
   const file = process.env.CDKTN_STRUCT_DEDUP_REGISTRY;
   if (!file) return undefined;
   if (!readDedupMode()) {
@@ -148,7 +151,12 @@ export function readStructRegistry(): StructRegistry | undefined {
       "CDKTN_STRUCT_DEDUP_REGISTRY is set but CDKTN_STRUCT_DEDUP_MODE is not",
     );
   }
-  return StructRegistry.load(file);
+  if (providers.length > 1) {
+    throw new Error(
+      `CDKTN_STRUCT_DEDUP_REGISTRY serves one provider, but this run has ${providers.length}: ${providers.join(", ")}`,
+    );
+  }
+  return providers.length ? StructRegistry.load(file) : undefined;
 }
 
 class Parser {
