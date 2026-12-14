@@ -39,6 +39,7 @@ function tsSources(root: string): string {
 (async () => {
   // The default bindings are the baseline the compat ones are compared with.
   delete process.env.CDKTN_STRUCT_DEDUP_MODE;
+  delete process.env.CDKTN_STRUCT_DEDUP_REGISTRY;
   await generateProviderBindingsFromSchema(targetPath, edgeSchema, {
     entrypoint: path.join("providers", "edge", "index.ts"),
     deps,

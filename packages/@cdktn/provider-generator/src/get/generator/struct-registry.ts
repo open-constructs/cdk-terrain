@@ -1,6 +1,7 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
 import * as fs from "fs";
+import * as path from "path";
 
 const HEADER = "# cdktn struct registry v1";
 const NAME = /^[A-Za-z_$][\w$]*$/;
@@ -51,12 +52,24 @@ export class StructRegistry {
     this.owners.add(name);
   }
 
-  /** Writes the file sorted by code unit, only if it changed. */
+  /**
+   * Writes the file sorted by code unit, only if it changed. Replaces it by
+   * rename, so an interrupted write never leaves it truncated.
+   */
   public save(): void {
     const names = [...this.owners].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     const text = [HEADER, ...names].join("\n") + "\n";
     if (fs.existsSync(this.file) && fs.readFileSync(this.file, "utf8") === text)
       return;
-    fs.writeFileSync(this.file, text);
+    const tmp = path.join(
+      path.dirname(this.file),
+      `.${path.basename(this.file)}.${process.pid}.tmp`,
+    );
+    try {
+      fs.writeFileSync(tmp, text);
+      fs.renameSync(tmp, this.file);
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
   }
 }

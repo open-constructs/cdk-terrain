@@ -23,6 +23,8 @@ import {
   registryForTargetVersions,
 } from "@cdktn/commons";
 import { TerraformProviderGenerator } from "./generator/provider-generator";
+import { readStructRegistry } from "./generator/resource-parser";
+import { StructRegistry } from "./generator/struct-registry";
 import { ModuleGenerator } from "./generator/module-generator";
 import { glob } from "glob";
 import { readSchema } from "@cdktn/provider-schema";
@@ -321,6 +323,7 @@ export class ConstructsMaker {
   private readonly codeMakerOutdir: string;
   private readonly code: CodeMaker;
   private versions: { [providerName: string]: string | undefined };
+  private structRegistry?: StructRegistry;
   /** Resource directory names emitted per provider folder during this run */
   public emittedResourceFolders: { [providerName: string]: string[] };
 
@@ -346,6 +349,7 @@ export class ConstructsMaker {
     const generator = new TerraformProviderGenerator(this.code, schema, {
       importExtension: this.options.languageOptions?.importExtension,
       targetVersions: this.options.targetVersions,
+      structRegistry: this.structRegistry,
     });
     generator.generate(target);
 
@@ -841,6 +845,7 @@ a NODE_OPTIONS variable, we won't override it. Hence, the provider generation mi
     const targets = constraintsToGenerate.map((constraint) =>
       ConstructsMakerTarget.from(constraint, this.options.targetLanguage),
     );
+    this.structRegistry = readStructRegistry();
 
     const endSchemaTimer = logTimespan("Gathering schema");
     const schemas = await this.getSchemas(constraintsToGenerate);
@@ -918,6 +923,8 @@ a NODE_OPTIONS variable, we won't override it. Hence, the provider generation mi
 
       endPythonTimer();
     }
+
+    this.structRegistry?.save();
   }
 
   private async save(outdir = this.codeMakerOutdir) {

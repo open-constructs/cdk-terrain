@@ -6,6 +6,7 @@ import * as path from "path";
 import * as ts from "typescript";
 import { generateProviderBindingsFromSchema } from "..";
 import { AttributeType, Block, mkdtemp } from "@cdktn/commons";
+import { CodeMaker } from "codemaker";
 import { schema, SchemaBuilder as S } from "./edge-provider-schema/builder";
 
 const leaf = (name: string, type: AttributeType) =>
@@ -719,6 +720,21 @@ describe("CDKTN_STRUCT_DEDUP_REGISTRY", () => {
         "\n",
       ),
     );
+    expect(fs.readdirSync(dir)).toEqual(["struct-registry.txt"]);
+  });
+
+  it("is not saved when writing the bindings fails", async () => {
+    const save = jest
+      .spyOn(CodeMaker.prototype, "save")
+      .mockRejectedValueOnce(new Error("disk full"));
+    try {
+      await expect(
+        withRegistry(file, () => generate("compat", v1)),
+      ).rejects.toThrow("disk full");
+    } finally {
+      save.mockRestore();
+    }
+    expect(fs.readdirSync(dir)).toEqual([]);
   });
 
   it("round-trips unchanged", async () => {

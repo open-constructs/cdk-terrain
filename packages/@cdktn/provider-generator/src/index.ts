@@ -16,6 +16,7 @@ import {
 } from "./get/constructs-maker";
 export { escapeAttributeName } from "./get/generator/models";
 import { TerraformProviderGenerator } from "./get/generator/provider-generator";
+import { readStructRegistry } from "./get/generator/resource-parser";
 import { ProviderSchema } from "@cdktn/commons";
 
 export { TerraformProviderGenerator, CodeMaker };
@@ -27,7 +28,10 @@ export async function generateProviderBindingsFromSchema(
   options?: GenerateJSIIOptions,
 ): Promise<void> {
   const code = new CodeMaker();
-  const generator = new TerraformProviderGenerator(code, schemaJSON);
+  const structRegistry = readStructRegistry();
+  const generator = new TerraformProviderGenerator(code, schemaJSON, {
+    structRegistry,
+  });
   generator.generateAll();
 
   await code.save(targetPath);
@@ -35,6 +39,7 @@ export async function generateProviderBindingsFromSchema(
   if (options) {
     await generateJsiiLanguage(code, options, targetPath);
   }
+  structRegistry?.save();
 }
 
 // Used for convert

@@ -136,10 +136,14 @@ function readDedupMode(): DedupMode | undefined {
   return mode;
 }
 
-function readStructRegistry(mode?: DedupMode): StructRegistry | undefined {
+/**
+ * Loads CDKTN_STRUCT_DEDUP_REGISTRY. Callers load it once per run and save it
+ * only after the bindings are written.
+ */
+export function readStructRegistry(): StructRegistry | undefined {
   const file = process.env.CDKTN_STRUCT_DEDUP_REGISTRY;
   if (!file) return undefined;
-  if (!mode) {
+  if (!readDedupMode()) {
     throw new Error(
       "CDKTN_STRUCT_DEDUP_REGISTRY is set but CDKTN_STRUCT_DEDUP_MODE is not",
     );
@@ -775,9 +779,11 @@ export class ResourceParser {
   private uniqueBaseNames: Map<string, string> = new Map();
   private resources: Record<string, ResourceModel> = {};
   private readonly dedupMode = readDedupMode();
-  private readonly structRegistry = readStructRegistry(this.dedupMode);
 
-  constructor(private readonly targetVersions?: TerraformTargetVersions) {}
+  constructor(
+    private readonly targetVersions?: TerraformTargetVersions,
+    private readonly structRegistry?: StructRegistry,
+  ) {}
 
   public parse(
     fqpn: FQPN,
@@ -806,11 +812,6 @@ export class ResourceParser {
     );
     this.resources[type] = resource;
     return resource;
-  }
-
-  /** Writes the struct registry, if one is in use. */
-  public saveStructRegistry() {
-    this.structRegistry?.save();
   }
 
   // Used by convert to determine the right name for a class
