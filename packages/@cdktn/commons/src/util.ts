@@ -46,7 +46,8 @@ function attachProcessOutput(
  * Spawn a child process and mirror its stdout to the parent's console.
  *
  * Thin wrapper over {@link exec} for callers that want stdout chunks echoed via `console.log` as they arrive. Stderr is
- * captured silently and surfaced on the thrown Error's `.stderr` / `toString()` if the process exits non-zero.
+ * held until the process exits: on success it is logged, and on failure it is only surfaced on the thrown Error's
+ * `.stderr` / `toString()`, so a caller that renders the error does not print it twice.
  *
  * @param program the executable to spawn
  * @param args arguments passed to the executable
@@ -59,22 +60,25 @@ export async function shell(
   args: string[] = [],
   options: SpawnOptions & { noColor?: boolean } = {},
 ) {
-  return exec(
+  const stderrChunks: string[] = [];
+  const stdout = await exec(
     program,
     args,
-    options,
+    { ...options, logStderrAsDebug: true },
     (chunk: string) => {
       const sanitizedChunk = options.noColor
         ? stripAnsi(chunk.toLocaleString())
         : chunk.toLocaleString();
       console.log(sanitizedChunk);
     },
-    () => {
-      // No-op: passing a callback (vs. undefined) suppresses exec()'s default
-      // pass-through to process.stderr; inner exec() still collects it for
-      // the thrown error's .stderr field.
+    (chunk) => {
+      stderrChunks.push(chunk.toString());
     },
   );
+  if (stderrChunks.length > 0) {
+    processLoggerError(stderrChunks.join(""));
+  }
+  return stdout;
 }
 
 export async function withTempDir(

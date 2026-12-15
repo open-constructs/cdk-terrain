@@ -196,3 +196,74 @@ describe("SynthStack.synth failure paths count the run before exiting", () => {
     },
   );
 });
+
+describe("SynthStack.synth prints the app's stderr once", () => {
+  const STDERR_MARKER = "stderr-marker";
+  let outdir: string;
+  let printed: string[];
+  let spies: jest.SpyInstance[];
+
+  beforeEach(() => {
+    outdir = fs.mkdtempSync(path.join(os.tmpdir(), "cdktn-synth-stack-"));
+    printed = [];
+    spies = [
+      // the logger writes to stdout, the failure summary to console.error
+      jest.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+        printed.push(String(chunk));
+        return true;
+      }),
+      jest.spyOn(console, "error").mockImplementation((message) => {
+        printed.push(String(message));
+      }),
+      jest.spyOn(process, "exit").mockImplementation((code) => {
+        throw new Error(`exit ${code}`);
+      }),
+    ];
+  });
+
+  afterEach(() => {
+    spies.forEach((spy) => spy.mockRestore());
+    fs.removeSync(outdir);
+  });
+
+  // A script file, because the failure summary echoes the app command
+  const appThatWritesToStderr = (exitCode: number) => {
+    const scriptPath = path.join(outdir, "app.js");
+    fs.writeFileSync(
+      scriptPath,
+      `
+      require("fs").writeFileSync(
+        ${JSON.stringify(path.join(outdir, "manifest.json"))},
+        JSON.stringify({ version: "0.0", stacks: {} }),
+      );
+      console.error(${JSON.stringify(STDERR_MARKER)});
+      process.exitCode = ${exitCode};
+      `,
+    );
+    return `node ${JSON.stringify(scriptPath)}`;
+  };
+
+  const timesPrinted = () => printed.join("").split(STDERR_MARKER).length - 1;
+
+  it("when the app fails", async () => {
+    await expect(
+      SynthStack.synth(
+        new AbortController().signal,
+        appThatWritesToStderr(1),
+        outdir,
+      ),
+    ).rejects.toThrow("exit 1");
+
+    expect(timesPrinted()).toBe(1);
+  });
+
+  it("when the app succeeds", async () => {
+    await SynthStack.synth(
+      new AbortController().signal,
+      appThatWritesToStderr(0),
+      outdir,
+    );
+
+    expect(timesPrinted()).toBe(1);
+  });
+});
