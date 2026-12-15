@@ -83,7 +83,13 @@ async function runWithRetry(command, attempts = 5, backoffSeconds = 30) {
 }
 
 async function main() {
-  await runInExample(`reinstall`);
+  if (exampleToBuild.startsWith("@examples/java-")) {
+    // Maven Central can rate-limit CI runners
+    await runWithRetry(`reinstall`, 2);
+  } else {
+    // No retry: the Python and Go scripts delete a lockfile first, so they can't run twice
+    await runInExample(`reinstall`);
+  }
   await runWithRetry(`build`);
   await runInExample(`beforeSynth`);
   await runInExample(`synth`);
