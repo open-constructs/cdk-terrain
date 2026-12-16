@@ -71,6 +71,17 @@ describe("terraformCheck", () => {
       expect(infoSpy).toHaveBeenCalledWith(
         expect.stringContaining("Terraform CLI not present"),
       );
+
+      // a binary that is there but fails keeps its stderr, carried by the cause
+      mockVersion.mockRejectedValue(
+        Object.assign(new Error("Terraform CLI not present"), {
+          cause: new Error("BROKEN: licence check failed"),
+        }),
+      );
+      await expect(getTerraformVersion()).resolves.toBeNull();
+      expect(infoSpy).toHaveBeenLastCalledWith(
+        expect.stringContaining("BROKEN: licence check failed"),
+      );
     } finally {
       infoSpy.mockRestore();
       debugSpy.mockRestore();

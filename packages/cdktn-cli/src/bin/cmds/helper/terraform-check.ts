@@ -38,7 +38,11 @@ export const getTerraformVersion = async (): Promise<string | null> => {
     if (isMissingTerraformBinary(e)) {
       logger.debug(`Unable to determine Terraform version: ${e}`);
     } else {
-      logger.info(`Unable to determine Terraform version: ${e}`);
+      const cause =
+        e instanceof Error ? (e as { cause?: unknown }).cause : undefined;
+      logger.info(
+        `Unable to determine Terraform version: ${e}${cause ? `\n${cause}` : ""}`,
+      );
     }
     return null;
   }
