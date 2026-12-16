@@ -1,7 +1,12 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
 import { TerraformCli, SynthesizedStack } from "@cdktn/cli-core";
-import { Errors, logger, parseTerraformCliVersion } from "@cdktn/commons";
+import {
+  Errors,
+  isMissingTerraformBinary,
+  logger,
+  parseTerraformCliVersion,
+} from "@cdktn/commons";
 import * as semver from "semver";
 import { existsSync } from "fs-extra";
 import * as path from "path";
@@ -29,7 +34,12 @@ export const getTerraformVersion = async (): Promise<string | null> => {
     const cli = parseTerraformCliVersion(await terraform.version());
     return cli.name === "unknown" ? null : (cli.version ?? null);
   } catch (e) {
-    logger.info(`Unable to determine Terraform version: ${e}`);
+    // commands that run the binary report it missing themselves
+    if (isMissingTerraformBinary(e)) {
+      logger.debug(`Unable to determine Terraform version: ${e}`);
+    } else {
+      logger.info(`Unable to determine Terraform version: ${e}`);
+    }
     return null;
   }
 };

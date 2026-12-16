@@ -3,6 +3,7 @@
 import * as fs from "fs-extra";
 import * as os from "os";
 import * as path from "path";
+import { logger, terraformBinaryName } from "@cdktn/commons";
 
 const mockVersion = jest.fn();
 jest.mock("@cdktn/cli-core", () => ({
@@ -46,6 +47,34 @@ describe("terraformCheck", () => {
   it("reads the version OpenTofu prints", async () => {
     mockVersion.mockResolvedValue("OpenTofu v1.6.0\non windows_amd64\n");
     await expect(getTerraformVersion()).resolves.toBe("1.6.0");
+  });
+
+  it("logs a missing binary at debug and other failures at info", async () => {
+    const infoSpy = jest.spyOn(logger, "info").mockImplementation(() => {});
+    const debugSpy = jest.spyOn(logger, "debug").mockImplementation(() => {});
+
+    try {
+      mockVersion.mockRejectedValue(
+        Object.assign(new Error(`spawn ${terraformBinaryName()} ENOENT`), {
+          code: "ENOENT",
+          path: terraformBinaryName(),
+        }),
+      );
+      await expect(getTerraformVersion()).resolves.toBeNull();
+      expect(infoSpy).not.toHaveBeenCalled();
+      expect(debugSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Unable to determine Terraform version"),
+      );
+
+      mockVersion.mockRejectedValue(new Error("Terraform CLI not present"));
+      await expect(getTerraformVersion()).resolves.toBeNull();
+      expect(infoSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Terraform CLI not present"),
+      );
+    } finally {
+      infoSpy.mockRestore();
+      debugSpy.mockRestore();
+    }
   });
 
   it("throws a Usage error for a legacy terraform.tfstate instead of exiting", async () => {

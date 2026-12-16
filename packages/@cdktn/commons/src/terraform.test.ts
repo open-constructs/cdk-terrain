@@ -182,12 +182,24 @@ describe("terraform binary probe", () => {
     expect(Date.now() - started).toBeLessThan(9000);
   }, 15000);
 
-  it("resolves to unknown when `version` exits non-zero", async () => {
+  it("resolves to unknown, and prints nothing, when `version` exits non-zero", async () => {
     const binary = path.join(fixtureDir, "terraform");
-    fs.writeFileSync(binary, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    fs.writeFileSync(binary, "#!/bin/sh\necho 'version failed' >&2\nexit 1\n", {
+      mode: 0o755,
+    });
     const { terraformCli } = loadProbe(binary);
+    const stdout = jest.spyOn(process.stdout, "write").mockReturnValue(true);
+    const stderr = jest.spyOn(process.stderr, "write").mockReturnValue(true);
 
-    await expect(terraformCli()).resolves.toEqual({ name: "unknown" });
+    try {
+      await expect(terraformCli()).resolves.toEqual({ name: "unknown" });
+      expect([...stdout.mock.calls, ...stderr.mock.calls].join()).not.toContain(
+        "version failed",
+      );
+    } finally {
+      stdout.mockRestore();
+      stderr.mockRestore();
+    }
   });
 
   // validateInstalledBinary must not pass a binary it could not check.
