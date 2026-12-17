@@ -8,8 +8,7 @@
   "terraformModules": [
     {
       "name": "naming",
-      "source": "Azure/naming/azurerm",
-      "version": "0.1.1"
+      "source": "git::https://github.com/Azure/terraform-azurerm-naming.git?ref=0.1.1"
     },
     {
       "name": "nullmodule",
