@@ -152,6 +152,20 @@ jobs:
             ${{ steps.global-cache-dir-path.outputs.gradle }}/wrapper/dists
           key: gradle-${{ runner.os }}-${{ hashFiles('examples/java/*-gradle/gradle/wrapper/gradle-wrapper.properties') }}-examples
           restore-keys: gradle-${{ runner.os }}-
+      - name: Cache maven
+        # Includes java-gradle-shared-module, whose reinstall script runs mvn
+        if: startsWith(matrix.target, '@examples/java-') && !endsWith(matrix.target, '-gradle')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # Skip the locally built cdktn jar. The exclusion needs the `*/*` glob: a plain directory is archived whole
+          path: |
+            /root/.m2/repository/*/*
+            !/root/.m2/repository/io/cdktn
+          # Keyed per example because their dependencies differ
+          key: maven-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('examples/java/*/pom.xml') }}-examples
+          restore-keys: |
+            maven-${{ runner.os }}-${{ matrix.target }}-
+            maven-${{ runner.os }}-
       - name: Download dist
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
