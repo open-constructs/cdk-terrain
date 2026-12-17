@@ -10,6 +10,7 @@ import * as path from "path";
 import * as fs from "fs";
 import * as fse from "fs-extra";
 import stripAnsi from "strip-ansi";
+import { types } from "util";
 
 // The error a failed command rejects with: TestDriver.exec sets `code`, execSync sets `status`. Output is null when
 // the command's stdio was not piped.
@@ -21,7 +22,7 @@ export type CommandError = Error & {
 };
 
 export function isCommandError(e: unknown): e is CommandError {
-  return e instanceof Error && "stdout" in e && "stderr" in e;
+  return types.isNativeError(e) && "stdout" in e && "stderr" in e;
 }
 
 function execSyncLogErrors(...args: Parameters<typeof execSync>) {
