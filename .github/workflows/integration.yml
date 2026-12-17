@@ -138,6 +138,8 @@ jobs:
           echo "terraform=/usr/local/share/.cache/terraform" >> $GITHUB_OUTPUT
           mkdir -p /usr/local/share/.cache/go
           echo "go=/usr/local/share/.cache/go" >> $GITHUB_OUTPUT
+          mkdir -p /usr/local/share/.cache/gomod
+          echo "gomod=/usr/local/share/.cache/gomod" >> $GITHUB_OUTPUT
           mkdir -p /usr/local/share/.cache/gradle
           echo "gradle=/usr/local/share/.cache/gradle" >> $GITHUB_OUTPUT
       - name: Cache terraform
@@ -155,6 +157,15 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-
             go-${{ runner.os }}-
+      - name: Cache go modules
+        if: startsWith(matrix.target, 'go/')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.global-cache-dir-path.outputs.gomod }}
+          key: gomod-${{ runner.os }}-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: |
+            gomod-${{ runner.os }}-${{ matrix.target }}-
+            gomod-${{ runner.os }}-
       - name: Cache gradle
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -187,6 +198,7 @@ jobs:
           NODE_OPTIONS: "--max-old-space-size=7168"
           TF_PLUGIN_CACHE_DIR: ${{ steps.global-cache-dir-path.outputs.terraform }}
           GOCACHE: ${{ steps.global-cache-dir-path.outputs.go }}
+          GOMODCACHE: ${{ steps.global-cache-dir-path.outputs.gomod }}
           GRADLE_USER_HOME: ${{ steps.global-cache-dir-path.outputs.gradle }}
 
   windows_integration:

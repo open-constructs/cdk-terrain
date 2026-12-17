@@ -40,6 +40,19 @@ function killProcessTree(child: ReturnType<typeof spawn>) {
   }
 }
 
+// Go module downloads and checksum lookups fail now and then with transient network errors. One retry, because a slow
+// failing attempt plus a retry still has to fit in Jest's hook timeout.
+async function retryOnce<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    console.log(
+      `Retrying after failure: ${e instanceof Error ? e.message : e}`,
+    );
+    return await fn();
+  }
+}
+
 export function packageJsonWithDependency(name: string, version?: string) {
   return expect.objectContaining({
     dependencies: expect.objectContaining({
@@ -459,8 +472,11 @@ export class TestDriver {
     init?: { additionalOptions?: string };
     cb?: (workingDirectory) => void;
   }) => {
-    this.switchToTempDir();
-    await this.init("go", options?.init?.additionalOptions);
+    // init runs `go get`; a retry starts again in a fresh directory
+    await retryOnce(async () => {
+      this.switchToTempDir();
+      await this.init("go", options?.init?.additionalOptions);
+    });
     this.copyFiles("cdktf.json");
     this.copyFile("main.go", "main.go");
 
@@ -468,7 +484,7 @@ export class TestDriver {
     options?.cb?.(this.workingDirectory);
 
     // automatically retrieves required jsii-runtime module (used in generated providers)
-    await this.exec("go mod tidy");
+    await retryOnce(() => this.exec("go mod tidy"));
   };
 
   setupRemoteTemplateProject = async (overrideUrl?: string) => {
