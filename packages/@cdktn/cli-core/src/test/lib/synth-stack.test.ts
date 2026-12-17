@@ -3,7 +3,7 @@
 import * as fs from "fs-extra";
 import * as os from "os";
 import * as path from "path";
-import { Errors } from "@cdktn/commons";
+import { Errors, logger } from "@cdktn/commons";
 import { SynthStack, SynthesizedStack } from "../../lib/synth-stack";
 
 jest.mock("@cdktn/commons", () => ({
@@ -204,6 +204,8 @@ describe("SynthStack.synth prints the app's stderr once", () => {
   let spies: jest.SpyInstance[];
 
   beforeEach(() => {
+    // CDKTF_LOG_LEVEL=debug in the environment would echo stderr a second time
+    logger.setLevel("INFO");
     outdir = fs.mkdtempSync(path.join(os.tmpdir(), "cdktn-synth-stack-"));
     printed = [];
     spies = [
@@ -224,6 +226,7 @@ describe("SynthStack.synth prints the app's stderr once", () => {
   afterEach(() => {
     spies.forEach((spy) => spy.mockRestore());
     fs.removeSync(outdir);
+    logger.useDefaultLevel();
   });
 
   // A script file, because the failure summary echoes the app command

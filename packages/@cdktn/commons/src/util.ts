@@ -244,6 +244,15 @@ export const exec = async (
       });
     }
     child.once("error", (err: any) => {
+      // On Windows, cross-spawn reports a shell command's exit code 1 as a synthetic ENOENT. "close" still follows
+      // with the real code and the captured output.
+      if (
+        spawnOptions.shell &&
+        child.pid !== undefined &&
+        err.code === "ENOENT"
+      ) {
+        return;
+      }
       clearTimeout(timer);
       ko(err);
     });
