@@ -1,6 +1,6 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
-import { TestDriver } from "../../test-helper";
+import { TestDriver, isCommandError } from "../../test-helper";
 
 describe("full integration test synth", () => {
   let driver: TestDriver;
@@ -15,8 +15,9 @@ describe("full integration test synth", () => {
       await driver.synth();
       fail("Expected synth to fail but no error was thrown");
     } catch (e) {
+      if (!isCommandError(e)) throw e;
       expect(e.code).toBe(1);
-      const errorString = e.stderr.toString();
+      const errorString = String(e.stderr);
       expect(errorString).toContain(
         `cdktn encountered an error while synthesizing`,
       );

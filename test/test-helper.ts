@@ -11,12 +11,27 @@ import * as fs from "fs";
 import * as fse from "fs-extra";
 import stripAnsi from "strip-ansi";
 
+// The error a failed command rejects with: TestDriver.exec sets `code`, execSync sets `status`. Output is null when
+// the command's stdio was not piped.
+export type CommandError = Error & {
+  code?: number | string;
+  status?: number | null;
+  stdout: string | Buffer | null;
+  stderr: string | Buffer | null;
+};
+
+export function isCommandError(e: unknown): e is CommandError {
+  return e instanceof Error && "stdout" in e && "stderr" in e;
+}
+
 function execSyncLogErrors(...args: Parameters<typeof execSync>) {
   try {
     return execSync(...args);
   } catch (e) {
-    console.log(e.stdout?.toString());
-    console.error(e.stderr?.toString());
+    if (isCommandError(e)) {
+      console.log(e.stdout?.toString());
+      console.error(e.stderr?.toString());
+    }
     throw e;
   }
 }
@@ -112,8 +127,8 @@ export class QueryableStack {
 }
 
 export class TestDriver {
-  public env: Record<string, string>;
-  public workingDirectory: string;
+  public env: Record<string, string> & { PATH: string };
+  public workingDirectory = process.cwd();
 
   constructor(
     public rootDir: string,
@@ -206,11 +221,13 @@ export class TestDriver {
         });
       });
     } catch (e) {
-      if (e.stdout) {
-        console.log(e.stdout.toString());
-      }
-      if (e.stderr) {
-        console.error(e.stderr.toString());
+      if (isCommandError(e)) {
+        if (e.stdout) {
+          console.log(e.stdout.toString());
+        }
+        if (e.stderr) {
+          console.error(e.stderr.toString());
+        }
       }
 
       throw e;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import * as fs from "fs";
 import * as path from "path";
-import { TestDriver, onlyJson } from "../../test-helper";
+import { TestDriver, isCommandError, onlyJson } from "../../test-helper";
 
 // Runtime coverage for provider-schema features newer than the default tested
 // Terraform versions can emit. Pinned to current stable Terraform and OpenTofu
@@ -40,6 +40,7 @@ describe("provider features", () => {
     try {
       await driver.synth();
     } catch (e) {
+      if (!isCommandError(e)) throw e;
       output = `${e.stderr}${e.stdout}`;
     }
 

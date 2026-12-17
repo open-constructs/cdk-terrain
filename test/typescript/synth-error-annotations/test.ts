@@ -1,6 +1,6 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
-import { TestDriver } from "../../test-helper";
+import { TestDriver, isCommandError } from "../../test-helper";
 
 describe("full integration test synth", () => {
   let driver: TestDriver;
@@ -15,13 +15,14 @@ describe("full integration test synth", () => {
       await driver.synth();
       fail("Expected synth to fail but no error was thrown");
     } catch (e) {
+      if (!isCommandError(e)) throw e;
       expect(e.code).toBe(1);
-      const stdout = e.stdout.toString();
+      const stdout = String(e.stdout);
       console.log(stdout);
       expect(stdout).toContain("INFO [hello-terra/dummy]: info annotation");
       expect(stdout).toContain("WARN [hello-terra/dummy]: warning annotation");
       expect(stdout).toContain("ERROR [hello-terra/dummy]: error annotation");
-      const errorString = e.stderr.toString();
+      const errorString = String(e.stderr);
       expect(errorString).toContain(
         `While synthesizing one or more error annotations have been encountered. Please check the log output above.`,
       );

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import * as fs from "fs";
 import * as path from "path";
-import { TestDriver } from "../../test-helper";
+import { TestDriver, isCommandError } from "../../test-helper";
 
 describe("function version validation", () => {
   let driver: TestDriver;
@@ -47,7 +47,8 @@ describe("function version validation", () => {
       await driver.synth();
       throw new Error("Expected synth to fail but no error was thrown");
     } catch (e) {
-      const output = e.stderr.toString() + e.stdout.toString();
+      if (!isCommandError(e)) throw e;
+      const output = `${e.stderr}${e.stdout}`;
       expect(output).toContain(
         'Terraform function "issensitive" requires terraform >=1.8.0, but the project targets terraform >=1.5.7',
       );
