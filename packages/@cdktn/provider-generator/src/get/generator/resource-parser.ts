@@ -803,6 +803,7 @@ export class ResourceParser {
     if (this.resources[type]) {
       return this.resources[type];
     }
+    this.structRegistry?.claim(fqpn);
 
     const parser = new Parser(
       this.uniqueClassnames,

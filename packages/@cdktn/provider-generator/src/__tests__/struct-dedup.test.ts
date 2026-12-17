@@ -697,6 +697,7 @@ describe("CDKTN_STRUCT_DEDUP_REGISTRY", () => {
   let dir: string;
   let file: string;
   const read = () => fs.readFileSync(file, "utf8");
+  const header = "# cdktn struct registry v1 registry.terraform.io/cdktf/dedup";
   // Owners are the structs that keep their classes; compat duplicates keep
   // only their interface and delegating mappers.
   const owners = (classes: Set<string>) =>
@@ -715,11 +716,7 @@ describe("CDKTN_STRUCT_DEDUP_REGISTRY", () => {
     const plain = await generate("compat", v1);
     const seeded = await withRegistry(file, () => generate("compat", v1));
     expect(seeded.files).toEqual(plain.files);
-    expect(read()).toBe(
-      ["# cdktn struct registry v1", ...owners(seeded.classes), ""].join(
-        "\n",
-      ),
-    );
+    expect(read()).toBe([header, ...owners(seeded.classes), ""].join("\n"));
     expect(fs.readdirSync(dir)).toEqual(["struct-registry.txt"]);
   });
 
@@ -761,9 +758,7 @@ describe("CDKTN_STRUCT_DEDUP_REGISTRY", () => {
   it("re-elects only when the owner's own shape changes", async () => {
     await withRegistry(file, () => generate("compat", v1));
     await withRegistry(file, () => generate("compat", v2));
-    const { classes } = await withRegistry(file, () =>
-      generate("compat", v3),
-    );
+    const { classes } = await withRegistry(file, () => generate("compat", v3));
     expect(classes).toContain("RelLongNameAOutputReference");
     expect(classes).toContain("RelSOutputReference");
     expect(classes).not.toContain("RelLongNameBOutputReference");
@@ -813,6 +808,32 @@ describe("CDKTN_STRUCT_DEDUP_REGISTRY", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  // The file records owners, not which owner each duplicate uses: once a
+  // second owner takes on a group's shape, the group's duplicates follow the
+  // shorter owner even though neither they nor their old owner changed.
+  it("moves duplicates to a shorter owner that joins their group", async () => {
+    const uses = ({ files }: Exports) =>
+      files.get("rel/index.ts")!.match(/private _longNameB = new (\w+)/)![1];
+    expect(uses(await withRegistry(file, () => generate("compat", v1)))).toBe(
+      "RelLongNameAList",
+    );
+    expect(uses(await withRegistry(file, () => generate("compat", v4)))).toBe(
+      "RelOddList",
+    );
+  });
+
+  it("rejects a registry kept for another provider", async () => {
+    const text =
+      "# cdktn struct registry v1 registry.terraform.io/cdktf/other\n";
+    fs.writeFileSync(file, text);
+    await expect(
+      withRegistry(file, () => generate("compat", v1)),
+    ).rejects.toThrow(
+      "is the struct registry for registry.terraform.io/cdktf/other, not registry.terraform.io/cdktf/dedup",
+    );
+    expect(read()).toBe(text);
+  });
+
   it("requires a dedup mode", async () => {
     await expect(
       withRegistry(file, () => generate(undefined, v1)),
@@ -824,10 +845,11 @@ describe("CDKTN_STRUCT_DEDUP_REGISTRY", () => {
   it.each([
     ["an unknown header", "# cdktn struct registry v2\nRelOdd\n", "line 1"],
     [
-      "a line that is not a name",
-      "# cdktn struct registry v1\nRel Odd\n",
-      ":2:",
+      "a header without a provider",
+      "# cdktn struct registry v1\nRelOdd\n",
+      "line 1",
     ],
+    ["a line that is not a name", `${header}\nRel Odd\n`, ":2:"],
   ])("rejects %s and leaves the file alone", async (_, text, where) => {
     fs.writeFileSync(file, text);
     await expect(
