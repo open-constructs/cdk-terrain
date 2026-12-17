@@ -211,3 +211,40 @@ test("a name collision at the length limit stays within it", async () => {
     expect(name.length).toBeLessThanOrEqual(MAX_STRUCT_NAME_LENGTH);
   }
 });
+
+test("names within the cap keep main's single-A collision suffix", async () => {
+  // bar_baz and bar__baz both give FooBarBaz, so the second is FooBarBazA.
+  // foo_bar's baz gives FooBarBaz too: main reuses FooBarBazA (a different
+  // module), and that published name must not become FooBarBazAA.
+  const block = {
+    nesting_mode: "list",
+    block: { attributes: { value: { type: "string", optional: true } } },
+  };
+  const spec = {
+    format_version: "1.0",
+    provider_schemas: {
+      "registry.terraform.io/hashicorp/longnames": {
+        resource_schemas: {
+          longnames_foo: {
+            version: 0,
+            block: { block_types: { bar_baz: block, bar__baz: block } },
+          },
+          longnames_foo_bar: {
+            version: 0,
+            block: { block_types: { baz: block } },
+          },
+        },
+      },
+    },
+  };
+  const code = new CodeMaker();
+  const workdir = tmp("long-struct-names-suffix.test");
+  new TerraformProviderGenerator(code, spec as any).generateAll();
+  await code.save(workdir);
+
+  const output = fs.readFileSync(
+    path.join(workdir, "providers/longnames/foo-bar/index.ts"),
+    "utf-8",
+  );
+  expect(output).toContain("export interface FooBarBazA ");
+});

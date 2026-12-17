@@ -29,7 +29,7 @@ import {
 } from "./models";
 import { detectAttributeLoops } from "./loop-detection";
 import { shouldSkipAttribute } from "./skipped-attributes";
-import { structClassName } from "./struct-name";
+import { MAX_STRUCT_NAME_LENGTH, structClassName } from "./struct-name";
 
 // Can't be used in expressions like "export * as <keyword> from ... "
 // filtered from all keywords from: https://github.com/microsoft/TypeScript/blob/503604c884bd0557c851b11b699ef98cdb65b93b/src/compiler/types.ts#L114-L197
@@ -714,11 +714,16 @@ class Parser {
     const fullName = isReservedStructClassName(possibleName)
       ? `${possibleName}Struct`
       : possibleName;
-    const head = toPascalCase(toSnakeCase(rootScope(scope[0]).name));
-    // Shorten after adding the collision suffix, so it can't exceed the cap.
-    let name = structClassName(fullName, head);
-    for (let suffix = "A"; this.classNames.includes(name); suffix += "A") {
-      name = structClassName(`${fullName}${suffix}`, head);
+    // Names that fit keep the pre-cap naming: a single "A", which can repeat
+    // across modules and may be published.
+    let name = this.classNames.includes(fullName) ? `${fullName}A` : fullName;
+    if (name.length > MAX_STRUCT_NAME_LENGTH) {
+      // Shorten after adding the suffix, so it can't exceed the cap.
+      const head = toPascalCase(toSnakeCase(rootScope(scope[0]).name));
+      name = structClassName(fullName, head);
+      for (let suffix = "A"; this.classNames.includes(name); suffix += "A") {
+        name = structClassName(`${fullName}${suffix}`, head);
+      }
     }
     this.classNames.push(name);
 
