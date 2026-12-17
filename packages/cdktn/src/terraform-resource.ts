@@ -66,13 +66,12 @@ export interface TerraformResourceLifecycle {
    * resource from the configuration deletes it on Terraform and forgets it
    * on OpenTofu; use a `removed` block for that case.
    *
-   * OpenTofu exits 1 after forgetting on `destroy` unless `apply` is given
-   * `-suppress-forget-errors`.
+   * On OpenTofu, `cdktn destroy` reports a failure for a stack with such a
+   * resource: `tofu destroy` exits 1 after forgetting an object.
    *
-   * `false` requires Terraform 1.16.0 or OpenTofu 1.12.0, checked against
-   * `targetVersions` at synth. OpenTofu before 1.12.4 fails `tofu plan -out`
-   * when such a resource is replaced (a synth warning). Managed resources
-   * only: data sources reject it at synth.
+   * `false` requires Terraform 1.16.3 or OpenTofu 1.12.4, checked against
+   * `targetVersions` at synth. Managed resources only: data sources reject
+   * it at synth.
    *
    * @default true
    */

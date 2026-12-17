@@ -1,14 +1,6 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
-import * as fs from "node:fs";
-import * as path from "node:path";
-import {
-  AnnotationMetadataEntryType,
-  DataResource,
-  Manifest,
-  TerraformStack,
-  Testing,
-} from "../src";
+import { DataResource, TerraformStack, Testing } from "../src";
 import { TerraformTargetVersions } from "../src/validations/target-versions";
 import { TestDataSource } from "./helper/data-source";
 import { TestProvider } from "./helper";
@@ -19,15 +11,7 @@ const stackTargeting = (targetVersions?: TerraformTargetVersions) =>
     "test",
   );
 
-const supported = { terraform: ">=1.16.0", opentofu: ">=1.12.4" };
-
-const warnings = (outdir: string): string[] =>
-  JSON.parse(fs.readFileSync(path.join(outdir, Manifest.fileName), "utf-8"))
-    .stacks.test.annotations.filter(
-      (annotation: { level: string }) =>
-        annotation.level === AnnotationMetadataEntryType.WARN,
-    )
-    .map((annotation: { message: string }) => annotation.message);
+const supported = { terraform: ">=1.16.3", opentofu: ">=1.12.4" };
 
 test("renders destroy = false in the resource's lifecycle block", () => {
   const stack = stackTargeting(supported);
@@ -47,25 +31,25 @@ test("renders destroy = false in the resource's lifecycle block", () => {
 
 test.each<[string, TerraformTargetVersions | undefined, string[]]>([
   [
-    "a Terraform range below 1.16.0",
-    { terraform: ">=1.15.0" },
+    "a Terraform range that includes 1.16.0 to 1.16.2",
+    { terraform: ">=1.16.0" },
     [
-      "The lifecycle destroy argument requires terraform >=1.16.0, but the project targets terraform >=1.15.0. It is available in terraform >=1.16.0 and opentofu >=1.12.0.",
+      "The lifecycle destroy argument requires terraform >=1.16.3, but the project targets terraform >=1.16.0. It is available in terraform >=1.16.3 and opentofu >=1.12.4.",
     ],
   ],
   [
-    "an OpenTofu range below 1.12.0",
-    { terraform: ">=1.16.0", opentofu: ">=1.11.0" },
+    "an OpenTofu range that includes 1.12.0 to 1.12.3",
+    { terraform: ">=1.16.3", opentofu: ">=1.12.0" },
     [
-      "The lifecycle destroy argument requires opentofu >=1.12.0, but the project targets opentofu >=1.11.0. It is available in terraform >=1.16.0 and opentofu >=1.12.0.",
+      "The lifecycle destroy argument requires opentofu >=1.12.4, but the project targets opentofu >=1.12.0. It is available in terraform >=1.16.3 and opentofu >=1.12.4.",
     ],
   ],
   [
     "no targetVersions (every release of both products)",
     undefined,
     [
-      "The lifecycle destroy argument requires terraform >=1.16.0, but the project targets terraform >=1.5.7.",
-      "The lifecycle destroy argument requires opentofu >=1.12.0, but the project targets opentofu >=1.6.0.",
+      "The lifecycle destroy argument requires terraform >=1.16.3, but the project targets terraform >=1.5.7.",
+      "The lifecycle destroy argument requires opentofu >=1.12.4, but the project targets opentofu >=1.6.0.",
     ],
   ],
 ])("destroy = false fails synth for %s", (_, targets, messages) => {
@@ -90,17 +74,12 @@ test("destroy = false set through addOverride is validated too", () => {
   new DataResource(stack, "kept", {}).addOverride("lifecycle.destroy", false);
 
   expect(() => Testing.synth(stack, true)).toThrow(
-    "The lifecycle destroy argument requires terraform >=1.16.0, but the project targets terraform >=1.15.0.",
+    "The lifecycle destroy argument requires terraform >=1.16.3, but the project targets terraform >=1.15.0.",
   );
-});
-
-test("supported targets synthesize without errors or warnings", () => {
-  const stack = stackTargeting(supported);
-  new DataResource(stack, "kept", {
-    lifecycle: { destroy: false },
-  });
-
-  expect(warnings(Testing.fullSynth(stack))).toEqual([]);
+  // the hint names the bugs behind the floors
+  expect(() => Testing.synth(stack, true)).toThrow(
+    "Terraform 1.16.0 to 1.16.2 with create_before_destroy (hashicorp/terraform#39088), OpenTofu 1.12.0 to 1.12.3 with a saved plan (opentofu/opentofu#4324).",
+  );
 });
 
 test("destroy = true is the default and is not checked against targetVersions", () => {
@@ -113,18 +92,6 @@ test("destroy = true is the default and is not checked against targetVersions", 
     JSON.parse(Testing.synth(stack, true)).resource.terraform_data.deleted
       .lifecycle,
   ).toEqual({ destroy: true });
-});
-
-test("warns once, however often it's synthesized, when targets include OpenTofu 1.12.0 to 1.12.3", () => {
-  const stack = stackTargeting({ opentofu: ">=1.12.0" });
-  new DataResource(stack, "kept", {
-    lifecycle: { destroy: false },
-  });
-
-  Testing.fullSynth(stack);
-  expect(warnings(Testing.fullSynth(stack))).toEqual([
-    'The project targets opentofu >=1.12.0, which includes OpenTofu 1.12.0 to 1.12.3: those releases fail "tofu plan -out" when a resource with lifecycle destroy = false is replaced (opentofu/opentofu#4324). Declare targetVersions.opentofu ">=1.12.4" if you save plans.',
-  ]);
 });
 
 test.each([true, false])(
