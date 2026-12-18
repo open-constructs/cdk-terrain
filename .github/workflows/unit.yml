@@ -67,6 +67,9 @@ jobs:
           pnpm ci
       - name: align versions
         run: node tools/align-version.mjs
+      - name: Cache pacmak maven
+        if: inputs.package == '@cdktn/hcl2cdk'
+        uses: ./.github/actions/cache-pacmak-maven
       - name: package (when testing @cdktn/hcl2cdk)
         # hcl2cdk's globalSetup.ts spawns `cdktn init --dist=...` which reads
         # jsii tarballs from the workspace-root dist/ directory.
