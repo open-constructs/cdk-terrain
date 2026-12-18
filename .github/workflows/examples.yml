@@ -125,6 +125,7 @@ jobs:
           echo "go=/usr/local/share/.cache/go" >> $GITHUB_OUTPUT
           mkdir -p /usr/local/share/.cache/gradle
           echo "gradle=/usr/local/share/.cache/gradle" >> $GITHUB_OUTPUT
+          echo "date=$(date -u +%Y-%m-%d)" >> $GITHUB_OUTPUT
       - name: Cache terraform plugins
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -150,8 +151,9 @@ jobs:
           path: |
             ${{ steps.global-cache-dir-path.outputs.gradle }}/caches/modules-2
             ${{ steps.global-cache-dir-path.outputs.gradle }}/wrapper/dists
-          key: gradle-${{ runner.os }}-${{ hashFiles('examples/java/*-gradle/gradle/wrapper/gradle-wrapper.properties') }}-examples
-          restore-keys: gradle-${{ runner.os }}-
+          # Saved daily: Gradle re-lists a version range's versions from Maven Central once its cached list is a day old
+          key: gradle-${{ runner.os }}-examples-${{ steps.global-cache-dir-path.outputs.date }}
+          restore-keys: gradle-${{ runner.os }}-examples-
       - name: Cache maven
         # Includes java-gradle-shared-module, whose reinstall script runs mvn
         if: startsWith(matrix.target, '@examples/java-') && !endsWith(matrix.target, '-gradle')
