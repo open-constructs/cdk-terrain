@@ -53,6 +53,9 @@ async function retryOnce<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+// Healthy Go setup steps take seconds, and two attempts at this timeout fit in Jest's 5 minute hook timeout.
+const GO_SETUP_ATTEMPT_TIMEOUT_MS = 2 * 60 * 1000;
+
 export function packageJsonWithDependency(name: string, version?: string) {
   return expect.objectContaining({
     dependencies: expect.objectContaining({
@@ -310,9 +313,16 @@ export class TestDriver {
     );
   };
 
-  init = async (template: string, additionalOptions = "") => {
+  init = async (
+    template: string,
+    additionalOptions = "",
+    timeoutMs?: number,
+  ) => {
     await this.exec(
       `cdktn init --template ${template} --project-name="typescript-test" --project-description="typescript test app" --local --enable-crash-reporting=false ${additionalOptions}`,
+      [],
+      undefined,
+      timeoutMs,
     );
   };
 
@@ -475,7 +485,11 @@ export class TestDriver {
     // init runs `go get`; a retry starts again in a fresh directory
     await retryOnce(async () => {
       this.switchToTempDir();
-      await this.init("go", options?.init?.additionalOptions);
+      await this.init(
+        "go",
+        options?.init?.additionalOptions,
+        GO_SETUP_ATTEMPT_TIMEOUT_MS,
+      );
     });
     this.copyFiles("cdktf.json");
     this.copyFile("main.go", "main.go");
@@ -484,7 +498,9 @@ export class TestDriver {
     options?.cb?.(this.workingDirectory);
 
     // automatically retrieves required jsii-runtime module (used in generated providers)
-    await retryOnce(() => this.exec("go mod tidy"));
+    await retryOnce(() =>
+      this.exec("go mod tidy", [], undefined, GO_SETUP_ATTEMPT_TIMEOUT_MS),
+    );
   };
 
   setupRemoteTemplateProject = async (overrideUrl?: string) => {
