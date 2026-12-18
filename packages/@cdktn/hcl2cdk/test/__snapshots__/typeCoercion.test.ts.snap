@@ -161,7 +161,7 @@ class MyConvertedCode extends TerraformStack {
     const iamGroupsUsers = new TerraformVariable(this, "iam_groups_users", {
       type: VariableType.map(
         VariableType.object({
-          groups: VariableType.ANY,
+          groups: VariableType.list(VariableType.STRING),
         })
       ),
     });

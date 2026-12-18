@@ -53,7 +53,20 @@ export const FAIL_ON_CONSTRUCTS_OUTSIDE_OF_STACKS =
  */
 export const CANONICAL_ASSET_HASHES = "canonicalAssetHashes";
 
+/**
+ * When enabled, literal Terraform template sequences (`${...}` and `%{...}`)
+ * in object/map keys are escaped to `$$${...}` and `%%{...}` before token
+ * resolution so both JSON and HCL synthesis preserve them as literal keys
+ * instead of evaluating them as templates, while token-derived keys remain
+ * unescaped interpolations.
+ *
+ * When disabled, map keys are left unescaped for backwards compatibility with
+ * stacks that rely on hand-written `${...}` / `%{...}` keys.
+ */
+export const ESCAPE_LITERAL_TEMPLATE_KEYS = "escapeLiteralTemplateKeys";
+
 export const FUTURE_FLAGS = {
   [FAIL_ON_CONSTRUCTS_OUTSIDE_OF_STACKS]: "true",
   [CANONICAL_ASSET_HASHES]: "true",
+  [ESCAPE_LITERAL_TEMPLATE_KEYS]: "true",
 };

@@ -31,6 +31,7 @@ import {
   RemoteExecProvisioner,
 } from "./terraform-provisioner";
 import { ValidateFeatureTargetSupport } from "./validations/target-versions";
+import { ValidateLifecycleDestroyTargetSupport } from "./validations/validate-lifecycle-destroy";
 import { TerraformStack } from "./terraform-stack";
 import {
   movedToResourceOfDifferentType,
@@ -58,6 +59,23 @@ export interface ITerraformResource {
 export interface TerraformResourceLifecycle {
   readonly createBeforeDestroy?: boolean;
   readonly preventDestroy?: boolean;
+  /**
+   * When false, destroying or replacing the resource removes it from state
+   * and leaves the real object in place ("forget"). Unlike `preventDestroy`,
+   * which refuses to plan the destroy, the plan goes ahead. Removing the
+   * resource from the configuration deletes it on Terraform and forgets it
+   * on OpenTofu; use a `removed` block for that case.
+   *
+   * On OpenTofu, `cdktn destroy` reports a failure for a stack with such a
+   * resource: `tofu destroy` exits 1 after forgetting an object.
+   *
+   * `false` requires Terraform 1.16.3 or OpenTofu 1.12.4, checked against
+   * `targetVersions` at synth. Managed resources only: data sources reject
+   * it at synth.
+   *
+   * @default true
+   */
+  readonly destroy?: boolean;
   readonly ignoreChanges?: string[] | "all";
   readonly replaceTriggeredBy?: Array<ITerraformDependable | string>;
   readonly precondition?: Precondition[];
@@ -179,6 +197,18 @@ export class TerraformResource
     this.forEach = config.forEach;
     this.provisioners = config.provisioners;
     this.connection = config.connection;
+    // a closure, not a member, so no name can clash with generated attributes
+    this.node.addValidation(
+      new ValidateLifecycleDestroyTargetSupport(this, () => {
+        // the override wins over the field, as in the synthesized block
+        const override = this.rawOverrides.lifecycle;
+        return typeof override === "object" &&
+          override !== null &&
+          "destroy" in override
+          ? override.destroy === false
+          : this.lifecycle?.destroy === false;
+      }),
+    );
   }
 
   public static isTerraformResource(x: any): x is TerraformResource {

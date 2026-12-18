@@ -735,7 +735,9 @@ export async function variableTypeToAst(
       provider: "cdktn",
     });
 
-  function parsedTypeToAst(type: tex.ExpressionType): t.Expression {
+  async function parsedTypeToAst(
+    type: tex.ExpressionType,
+  ): Promise<t.Expression> {
     if (tex.isScopeTraversalExpression(type)) {
       addVariableTypeToImports();
       switch (type.meta.value) {
@@ -754,30 +756,43 @@ export async function variableTypeToAst(
     if (tex.isFunctionCallExpression(type)) {
       addVariableTypeToImports();
       switch (type.meta.name) {
+        case "tuple": {
+          // tuple([string, number]) has a single tuple expression argument
+          // holding the element types
+          const [elements] = type.children;
+          const elementTypes =
+            type.children.length === 1 && tex.isTupleExpression(elements)
+              ? elements.children
+              : type.children;
+          return t.callExpression(
+            t.identifier("VariableType.tuple"),
+            await Promise.all(elementTypes.map(parsedTypeToAst)),
+          );
+        }
         case "list":
         case "set":
         case "map":
-        case "tuple":
         case "object":
           return t.callExpression(
             t.identifier(`VariableType.${type.meta.name}`),
-            type.children.map((child) => parsedTypeToAst(child)),
+            await Promise.all(type.children.map(parsedTypeToAst)),
           );
+        case "optional":
+          // VariableType has no optional() helper, keep the type expression as is
+          return t.stringLiteral(type.meta.value);
       }
     }
 
     if (tex.isObjectExpression(type)) {
+      // Attribute keys are only available as strings in meta.items, so each
+      // attribute type is parsed on its own
       return t.objectExpression(
-        Object.entries(type.meta.items).map(([key, value]) =>
-          t.objectProperty(
-            t.stringLiteral(key),
-            // This does not deal with complex types nested within objects
-            // If such a type is found it will result in an Any type
-            // e.g. { foo: list(string) } will result in { foo: any }
-            parsedTypeToAst({
-              type: "scopeTraversal",
-              meta: { value },
-            } as any),
+        await Promise.all(
+          Object.entries(type.meta.items).map(async ([key, value]) =>
+            t.objectProperty(
+              t.stringLiteral(key),
+              await parsedTypeToAst(await expressionAst(`\${${value}}`)),
+            ),
           ),
         ),
       );
