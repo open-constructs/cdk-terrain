@@ -4,9 +4,9 @@
 name: Setup corepack-managed pnpm (cached)
 description: >-
   Enables corepack, activates the pnpm version pinned in
-  package.json#packageManager, and caches both the corepack-managed pnpm binary
-  and the pnpm content-addressed store. Node must already be on PATH (run
-  actions/setup-node before this action).
+  package.json#packageManager, and caches the corepack-managed pnpm binary, the
+  pnpm content-addressed store and the pnpm metadata cache. Node must already be
+  on PATH (run actions/setup-node before this action).
 
 runs:
   using: composite
@@ -41,3 +41,24 @@ runs:
         key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pnpm-lock.yaml') }}
         restore-keys: |
           pnpm-store-${{ runner.os }}-${{ runner.arch }}-
+
+    # The metadata cache holds registry metadata and pnpm's record of lockfiles that passed the supply-chain check
+    # (minimumReleaseAge), so an unchanged lockfile skips the registry requests that check makes.
+    - name: Pin pnpm metadata cache path
+      id: pnpm-cache
+      shell: bash
+      run: |
+        echo "PNPM_CONFIG_CACHE_DIR=${{ runner.temp }}/pnpm-cache" >> "$GITHUB_ENV"
+        echo "pnpm-version=$(pnpm --version)" >> "$GITHUB_OUTPUT"
+
+    # Keyed on the pnpm version, without a cross-version restore key: pnpm versions its metadata layout in folder
+    # names (v12/...), so a pnpm upgrade starts empty instead of carrying old layouts forward.
+    - name: Restore pnpm metadata cache
+      uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+      with:
+        path: |
+          ${{ runner.temp }}/pnpm-cache/lockfile-verified.jsonl
+          ${{ runner.temp }}/pnpm-cache/*/*/https%3A+registry.npmjs.org
+        key: pnpm-cache-${{ runner.os }}-${{ runner.arch }}-${{ steps.pnpm-cache.outputs.pnpm-version }}-${{ hashFiles('**/pnpm-lock.yaml') }}
+        restore-keys: |
+          pnpm-cache-${{ runner.os }}-${{ runner.arch }}-${{ steps.pnpm-cache.outputs.pnpm-version }}-
