@@ -15,6 +15,7 @@ module.exports = {
   preset: '../../jest.preset.js',
   rootDir: '.',
   roots: ['<rootDir>'],
+  setupFiles: ['<rootDir>/jest.setup.js'],
   transform: {
     '^.+\\.[tj]sx?$': ['@swc/jest', swcJestConfig],
   },
