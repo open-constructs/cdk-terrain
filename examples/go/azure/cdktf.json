@@ -7,11 +7,6 @@
   ],
   "terraformModules": [
     {
-      "name": "naming",
-      "source": "Azure/naming/azurerm",
-      "version": "0.1.1"
-    },
-    {
       "name": "nullmodule",
       "source": "vancluever/module/null",
       "version": "2.0.2"

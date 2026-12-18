@@ -65,7 +65,6 @@ const logger = {
   },
 };
 
-cliLogger.level = process.env.CDKTF_LOG_LEVEL || "INFO";
 const logFileName = "cdktf.log";
 
 if (
@@ -89,6 +88,8 @@ if (
     appenders: { out: { type: "stdout", layout: { type: layoutType } } },
     categories: { default: { appenders: ["out"], level: "info" } },
   });
+  // configure() resets the level, and throws if given one it doesn't know, so set it afterwards
+  logger.useDefaultLevel();
 }
 
 const processLoggerDebug = (chunk: Buffer | string | Uint8Array) => {
