@@ -179,7 +179,7 @@ export class TerraformVariable
   }
 
   private interpolation(): IResolvable {
-    return ref(`var.${this.friendlyUniqueId}`, this.cdktfStack);
+    return ref(() => `var.${this.friendlyUniqueId}`, this.cdktfStack, this);
   }
 
   public synthesizeHclAttributes(): { [key: string]: any } {
