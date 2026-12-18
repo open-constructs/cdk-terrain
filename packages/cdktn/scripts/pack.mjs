@@ -163,13 +163,20 @@ function installRuntimeDeps() {
  * Run jsii-pacmak against the staging directory via its programmatic API. Avoids spawning a Node subprocess and lets
  * static analysers see the jsii-pacmak dependency.
  *
+ * jsii-pacmak gives Maven a fresh local repository per run unless `maven-local-repository` is set, so CI sets
+ * PACMAK_MAVEN_LOCAL_REPOSITORY to a cached directory instead of downloading Maven plugins on every run.
+ *
  * @param {string[]} targets jsii-pacmak target names; empty = all.
  */
 async function runJsiiPacmak(targets) {
   console.log("Running jsii-pacmak from staging...");
+  const mavenLocalRepository = process.env.PACMAK_MAVEN_LOCAL_REPOSITORY;
   await pacmak({
     inputDirectories: [stagingDir],
     ...(targets.length > 0 ? { targets } : {}),
+    ...(mavenLocalRepository
+      ? { argv: { "maven-local-repository": resolve(mavenLocalRepository) } }
+      : {}),
   });
 }
 

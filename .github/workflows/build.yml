@@ -50,6 +50,8 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-
             go-${{ runner.os }}-
+      - name: Cache pacmak maven
+        uses: ./.github/actions/cache-pacmak-maven
       - name: Create TF_PLUGIN_CACHE_DIR if set
         run: |
           if [ -n "${TF_PLUGIN_CACHE_DIR:-}" ]; then

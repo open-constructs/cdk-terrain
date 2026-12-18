@@ -66,6 +66,8 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-
             go-${{ runner.os }}-
+      - name: Cache pacmak maven
+        uses: ./.github/actions/cache-pacmak-maven
       - name: Install dependencies
         timeout-minutes: 20
         run: pnpm ci

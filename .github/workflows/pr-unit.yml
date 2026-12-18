@@ -54,6 +54,8 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-
             go-${{ runner.os }}-
+      - name: Restore pacmak maven cache
+        uses: ./.github/actions/cache-pacmak-maven
 
       - name: Create TF_PLUGIN_CACHE_DIR if set
         run: |
@@ -151,6 +153,8 @@ jobs:
         with:
           path: ${{ steps.global-cache-dir-path.outputs.providerSchema }}
           key: providerSchema-${{ runner.os }}-${{ matrix.terraform_version }}-unit-affected
+      - name: Restore pacmak maven cache
+        uses: ./.github/actions/cache-pacmak-maven
 
       - name: Create TF_PLUGIN_CACHE_DIR if set
         run: |
