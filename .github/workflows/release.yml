@@ -25,6 +25,8 @@ jobs:
   prepare-release:
     if: github.repository == 'open-constructs/cdk-terrain'
     runs-on: ubuntu-latest
+    # Builds what we publish: no caches (#487, #690)
+    cache-mode: none
     outputs:
       tests: ${{ steps.build-test-matrix.outputs.tests }}
       version: ${{ steps.get_version.outputs.version }}
@@ -105,6 +107,8 @@ jobs:
   prepare-next:
     if: github.repository == 'open-constructs/cdk-terrain' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Builds what we publish: no caches (#487, #690)
+    cache-mode: none
     permissions:
       contents: write
     outputs:
@@ -325,6 +329,7 @@ jobs:
   release_github:
     name: Release to Github
     runs-on: ubuntu-latest
+    cache-mode: none
     permissions:
       contents: write
     needs:

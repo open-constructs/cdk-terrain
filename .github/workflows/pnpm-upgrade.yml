@@ -16,6 +16,9 @@ on:
 env:
   HUSKY: "0"
 
+# Installs freshly published versions, so it must not save caches main reads (#690)
+cache-mode: read
+
 jobs:
   upgradeRoot:
     name: Pnpm Upgrade Root
