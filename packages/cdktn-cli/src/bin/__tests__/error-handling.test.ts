@@ -7,7 +7,8 @@ import {
   collectDebugInformation,
   setUsageTelemetryEnabled,
 } from "@cdktn/commons";
-import { runCli } from "../error-handling";
+import { EventEmitter } from "events";
+import { ignoreClosedStdio, runCli } from "../error-handling";
 
 jest.mock("@sentry/node", () => ({
   ...jest.requireActual("@sentry/node"),
@@ -111,6 +112,26 @@ describe("runCli", () => {
   const plainObject = { foo: "bar" };
   const circular: Record<string, unknown> = {};
   circular.self = circular;
+  // the error node and cross-spawn emit when the program is not on PATH
+  const spawnEnoent = (program: string) =>
+    Object.assign(new Error(`spawn ${program} ENOENT`), {
+      code: "ENOENT",
+      path: program,
+      syscall: `spawn ${program}`,
+    });
+  const terraformMissing = spawnEnoent("terraform");
+  const npmMissing = spawnEnoent("npm");
+  // on PATH but not executable: not a missing binary
+  const terraformNotExecutable = Object.assign(
+    new Error("spawn terraform EACCES"),
+    { code: "EACCES", path: "terraform", syscall: "spawn terraform" },
+  );
+  const originalBinary = process.env.TERRAFORM_BINARY_NAME;
+  beforeAll(() => delete process.env.TERRAFORM_BINARY_NAME);
+  afterAll(() => {
+    if (originalBinary !== undefined)
+      process.env.TERRAFORM_BINARY_NAME = originalBinary;
+  });
 
   it.each<{
     kind: string;
@@ -191,6 +212,36 @@ describe("runCli", () => {
       captured: [externalError],
     },
     {
+      kind: "a missing terraform binary as one line naming how to choose another, uncaptured",
+      args: ["boom"],
+      thrown: terraformMissing,
+      stdout: [],
+      stderr: [
+        'Usage Error: Could not find "terraform" on PATH. Install it, or choose another Terraform-compatible CLI with --binary, CDKTF_BINARY or TERRAFORM_BINARY_NAME (for example --binary tofu).',
+      ],
+      captured: [],
+    },
+    {
+      kind: "a missing program other than the terraform binary as a crash",
+      args: ["boom"],
+      thrown: npmMissing,
+      stdout: DEBUG_STDOUT,
+      stderr: ["spawn npm ENOENT", npmMissing.stack, ...DEBUG_STDERR],
+      captured: [npmMissing],
+    },
+    {
+      kind: "a terraform binary that cannot be executed as a crash",
+      args: ["boom"],
+      thrown: terraformNotExecutable,
+      stdout: DEBUG_STDOUT,
+      stderr: [
+        "spawn terraform EACCES",
+        terraformNotExecutable.stack,
+        ...DEBUG_STDERR,
+      ],
+      captured: [terraformNotExecutable],
+    },
+    {
       kind: "an invalid choice with the yargs validation text, uncaptured",
       args: ["choice", "--language=nope"],
       stdout: [expect.stringContaining("Invalid values")],
@@ -206,6 +257,22 @@ describe("runCli", () => {
     // a rejected argument must stop the command itself, not only fail the exit
     expect(choiceHandler).not.toHaveBeenCalled();
     expect(exitCode).toBe(1);
+  });
+
+  it("names the selected binary, and only that one, as missing", async () => {
+    process.env.TERRAFORM_BINARY_NAME = "tofu";
+    try {
+      const tofu = await run(["boom"], spawnEnoent("tofu"));
+      expect(tofu.stderr).toEqual([
+        expect.stringMatching(/^Usage Error: Could not find "tofu" on PATH\./),
+      ]);
+
+      // terraform is not the binary in use, so its absence is not this error
+      const terraform = await run(["boom"], terraformMissing);
+      expect(terraform.stderr[0]).toBe("spawn terraform ENOENT");
+    } finally {
+      delete process.env.TERRAFORM_BINARY_NAME;
+    }
   });
 
   it("reports a debug-collection failure without masking the original error", async () => {
@@ -252,6 +319,7 @@ describe("runCli", () => {
     // What Node does for `cdktn --help | head -1`: the write callback gets
     // EPIPE, then 'error' is emitted on the stream; unhandled, that throws.
     const epipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+    ignoreClosedStdio(); // runCli installs it once; count from after that
     const errorListeners = process.stdout.listenerCount("error");
     const writeSpy = jest.spyOn(process.stdout, "write").mockImplementation(((
       ...args: unknown[]
@@ -271,7 +339,7 @@ describe("runCli", () => {
     } finally {
       writeSpy.mockRestore();
     }
-    // the drain's one-shot listener was consumed by the emitted 'error'
+    // the drain adds no listener of its own
     expect(process.stdout.listenerCount("error")).toBe(errorListeners);
   });
 
@@ -356,5 +424,35 @@ describe("runCli", () => {
 
       expect(count).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("ignoreClosedStdio", () => {
+  const streamError = (code: string) =>
+    Object.assign(new Error(code), { code });
+
+  it("ignores EPIPE", () => {
+    const stream = new EventEmitter() as unknown as NodeJS.WriteStream;
+    ignoreClosedStdio([stream]);
+
+    expect(() => stream.emit("error", streamError("EPIPE"))).not.toThrow();
+  });
+
+  it("still throws any other stream error", () => {
+    const stream = new EventEmitter() as unknown as NodeJS.WriteStream;
+    ignoreClosedStdio([stream]);
+
+    expect(() => stream.emit("error", streamError("EIO"))).toThrow("EIO");
+    expect(() =>
+      stream.emit("error", streamError("ERR_STREAM_DESTROYED")),
+    ).toThrow("ERR_STREAM_DESTROYED");
+  });
+
+  it("adds its listener only once per stream", () => {
+    const stream = new EventEmitter() as unknown as NodeJS.WriteStream;
+    ignoreClosedStdio([stream]);
+    ignoreClosedStdio([stream]);
+
+    expect(stream.listenerCount("error")).toBe(1);
   });
 });

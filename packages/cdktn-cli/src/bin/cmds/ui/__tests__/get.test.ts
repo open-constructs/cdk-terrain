@@ -113,4 +113,26 @@ describe("runGet telemetry", () => {
 
     expect(count).not.toHaveBeenCalled();
   });
+
+  it("reports a missing terraform binary as the Usage error, without dumping the spawn error", async () => {
+    const originalBinary = process.env.TERRAFORM_BINARY_NAME;
+    delete process.env.TERRAFORM_BINARY_NAME;
+    try {
+      mockGet.mockRejectedValue(
+        Object.assign(new Error("spawn terraform ENOENT"), {
+          code: "ENOENT",
+          path: "terraform",
+        }),
+      );
+
+      await expect(runGet(config)).rejects.toMatchObject({
+        __type: "Usage",
+        message: expect.stringContaining('Could not find "terraform" on PATH'),
+      });
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      if (originalBinary !== undefined)
+        process.env.TERRAFORM_BINARY_NAME = originalBinary;
+    }
+  });
 });

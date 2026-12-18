@@ -69,4 +69,51 @@ describe("variableTypeToAst", () => {
       `"VariableType.tuple(VariableType.STRING, VariableType.NUMBER, VariableType.BOOL)"`,
     );
   });
+
+  it("should convert a bracketed tuple type", async () => {
+    expect(await run("${tuple([string, number, bool])}")).toMatchInlineSnapshot(
+      `"VariableType.tuple(VariableType.STRING, VariableType.NUMBER, VariableType.BOOL)"`,
+    );
+  });
+
+  it("should convert an empty tuple type", async () => {
+    expect(await run("${tuple([])}")).toMatchInlineSnapshot(
+      `"VariableType.tuple()"`,
+    );
+  });
+
+  it("should convert a tuple nested in a list", async () => {
+    expect(await run("${list(tuple([string]))}")).toMatchInlineSnapshot(
+      `"VariableType.list(VariableType.tuple(VariableType.STRING))"`,
+    );
+  });
+
+  it("should convert complex object attribute types", async () => {
+    expect(
+      await run(
+        "${object({\n          a = list(string)\n          b = tuple([string, number])\n          c = object({ d = map(bool) })\n        })}",
+      ),
+    ).toMatchInlineSnapshot(`
+     "VariableType.object({
+       "a": VariableType.list(VariableType.STRING),
+       "b": VariableType.tuple(VariableType.STRING, VariableType.NUMBER),
+       "c": VariableType.object({
+         "d": VariableType.map(VariableType.BOOL)
+       })
+     })"
+    `);
+  });
+
+  it("should keep optional object attributes", async () => {
+    expect(
+      await run(
+        "${object({\n          a = optional(string)\n          b = optional(list(number), [])\n        })}",
+      ),
+    ).toMatchInlineSnapshot(`
+     "VariableType.object({
+       "a": "optional(string)",
+       "b": "optional(list(number), [])"
+     })"
+    `);
+  });
 });

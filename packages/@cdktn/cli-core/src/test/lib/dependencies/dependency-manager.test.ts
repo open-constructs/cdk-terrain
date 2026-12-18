@@ -114,6 +114,90 @@ describe("dependency manager", () => {
     });
   });
 
+  describe("a project outside the working directory", () => {
+    let originalDispatcher: Dispatcher;
+    let mockAgent: MockAgent;
+    let cwdProject: string;
+    let targetProject: string;
+    let previousCwd: string;
+
+    const writeConfig = (dir: string, terraformProviders: string[]) =>
+      fs.writeFileSync(
+        path.join(dir, "cdktf.json"),
+        JSON.stringify({
+          language: "typescript",
+          app: "npx tsx main.ts",
+          terraformProviders,
+        }),
+      );
+    const readProviders = (dir: string): string[] =>
+      fs.readJsonSync(path.join(dir, "cdktf.json")).terraformProviders;
+
+    beforeEach(() => {
+      originalDispatcher = getGlobalDispatcher();
+      mockAgent = new MockAgent();
+      mockAgent.disableNetConnect();
+      setGlobalDispatcher(mockAgent);
+      cwdProject = fs.mkdtempSync(path.join(os.tmpdir(), "cwd-project"));
+      targetProject = fs.mkdtempSync(path.join(os.tmpdir(), "target-project"));
+      previousCwd = process.cwd();
+      process.chdir(cwdProject);
+    });
+
+    afterEach(() => {
+      process.chdir(previousCwd);
+      fs.removeSync(cwdProject);
+      fs.removeSync(targetProject);
+      resetFetchCache();
+      setGlobalDispatcher(originalDispatcher);
+    });
+
+    it("adds a local provider to the project's cdktf.json", async () => {
+      writeConfig(cwdProject, []);
+      writeConfig(targetProject, []);
+      const mgr = new DependencyManager(
+        Language.TYPESCRIPT,
+        "0.25.0",
+        targetProject,
+      );
+
+      await mgr.addLocalProvider(
+        new ProviderConstraint("hashicorp/random", "=3.1.3"),
+      );
+
+      expect(readProviders(targetProject)).toEqual(["hashicorp/random@=3.1.3"]);
+      expect(readProviders(cwdProject)).toEqual([]);
+    });
+
+    it("upgrades a local provider in the project's cdktf.json", async () => {
+      mockAgent
+        .get("https://raw.githubusercontent.com")
+        .intercept({
+          path: /.*cdktn-repository-manager.*provider\.json/,
+          method: "GET",
+        })
+        .reply(200, { awscc: "hashicorp/awscc@~> 1.0" });
+      writeConfig(cwdProject, []);
+      writeConfig(targetProject, ["hashicorp/random@=3.1.3"]);
+      const mgr = new DependencyManager(
+        Language.TYPESCRIPT,
+        "0.25.0",
+        targetProject,
+      );
+
+      const result = await mgr.upgradeProvider(
+        new ProviderConstraint("hashicorp/random", "=3.2.0"),
+      );
+
+      expect(result).toEqual({
+        addedLocalProvider: true,
+        updatedEntry: "hashicorp/random@=3.2.0",
+      });
+      expect(readProviders(targetProject)).toEqual(["hashicorp/random@=3.2.0"]);
+      expect(readProviders(cwdProject)).toEqual([]);
+    });
+  });
+
   describe("prebuilt providers installed in a Go project", () => {
     let originalDispatcher: Dispatcher;
     let mockAgent: MockAgent;

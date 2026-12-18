@@ -4,6 +4,15 @@
  */
 
 /**
+ * Escapes literal Terraform template sequences (`${` and `%{`) to `$${` and `%%{`.
+ */
+export function escapeTemplateSequences(text: string): string {
+  // Replacer functions, not replacement strings: in a replacement string `$$`
+  // is itself an escape for a literal `$` and would undo the escape below.
+  return text.replace(/\$\{/g, () => "$${").replace(/%\{/g, () => "%%{");
+}
+
+/**
  * Serializes an object key fragment as the inner content of a Terraform
  * quoted-string literal, without the surrounding quotes.
  *
@@ -20,8 +29,6 @@ export function quotedStringKeyFragment(
   fragment: string,
   keepTemplates = false,
 ): string {
-  // Replacer functions, not replacement strings: in a replacement string `$$`
-  // is itself an escape for a literal `$` and would undo the escape below.
   const escaped = JSON.stringify(fragment)
     .slice(1, -1)
     .replace(/\\(\\|b|f)/g, (match, selector: string) =>
@@ -30,7 +37,7 @@ export function quotedStringKeyFragment(
   if (keepTemplates) {
     return escaped;
   }
-  return escaped.replace(/\$\{/g, () => "$${").replace(/%\{/g, () => "%%{");
+  return escapeTemplateSequences(escaped);
 }
 
 /**

@@ -21,7 +21,15 @@ function simplifySource(source: string, registry: Registry): string {
  * facilitates adding provider dependencies to cdktf.json
  */
 export class CdktfConfigManager {
-  private config: CdktfConfig = CdktfConfig.read();
+  private config: CdktfConfig;
+
+  /**
+   * @param projectDirectory directory to look for cdktf.json in (and above),
+   * defaults to the current working directory
+   */
+  constructor(projectDirectory?: string) {
+    this.config = CdktfConfig.read(projectDirectory);
+  }
 
   /** Registry an unqualified entry in this cdktf.json resolves against. */
   private get registry(): Registry {

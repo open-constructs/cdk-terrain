@@ -124,6 +124,17 @@ export class TerraformElement extends Construct {
   }
 
   /**
+   * The element's address, e.g. `var.passphrase`, or undefined if it can't be referenced.
+   * @internal
+   */
+  public static _address(element: TerraformElement): string | undefined {
+    return (
+      element._elementType &&
+      `${element._elementType}.${element.friendlyUniqueId}`
+    );
+  }
+
+  /**
    * Registers a synth-time validation that the project's declared
    * targetVersions admit the given provider-protocol feature family.
    * Called by generated provider bindings when a versioned feature is

@@ -30,18 +30,8 @@ func NewMyStack(scope constructs.Construct, id string) cdktn.TerraformStack {
 		Trigger: jsii.String("one"),
 	})
 
-	//Name evrything as the output of the Naming module
-	//Naming module outputs map instead of string literal, see: https://github.com/Azure/terraform-azurerm-naming/issues/64
-	/*
-		n := naming.NewNaming(stack, jsii.String("resource_naming"), &naming.NamingConfig{
-			Prefix:               &[]*string{jsii.String("test")},
-			UniqueIncludeNumbers: jsii.Bool(false),
-		})
-	*/
-
 	//Create a resource group
 	rg := resourcegroup.NewResourceGroup(stack, jsii.String("test_rg"), &resourcegroup.ResourceGroupConfig{
-		//Name:     n.ResourceGroupOutput(), //GOTO 26
 		Name:     jsii.String("test-rg"),
 		Location: jsii.String("westeurope"),
 	})
