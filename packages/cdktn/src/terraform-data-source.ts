@@ -61,6 +61,15 @@ export class TerraformDataSource
     this.provider = config.provider;
     this.lifecycle = config.lifecycle;
     this.forEach = config.forEach;
+    // Terraform and OpenTofu reject `destroy` in a data block's lifecycle
+    this.node.addValidation({
+      validate: () =>
+        this.lifecycle?.destroy === undefined
+          ? []
+          : [
+              `lifecycle.destroy is only valid on managed resources ("resource" blocks), not on data sources. Remove it from this data source's lifecycle.`,
+            ],
+    });
   }
 
   public static isTerraformDataSource(x: any): x is TerraformDataSource {
