@@ -1,3 +1,6 @@
+# Copyright (c) HashiCorp, Inc.
+# SPDX-License-Identifier: MPL-2.0
+
 name: Cache jsii-pacmak Maven repository
 description: >-
   Points jsii-pacmak's Java build at a fixed Maven local repository via
