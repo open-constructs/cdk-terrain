@@ -515,10 +515,12 @@ export class TerraformResource
 
   public interpolationForAttribute(terraformAttribute: string) {
     return ref(
-      `${this.terraformResourceType}.${this.friendlyUniqueId}${
-        this.forEach ? ".*" : ""
-      }.${terraformAttribute}`,
+      () =>
+        `${this.terraformResourceType}.${this.friendlyUniqueId}${
+          this.forEach ? ".*" : ""
+        }.${terraformAttribute}`,
       this.cdktfStack,
+      this,
     );
   }
 
