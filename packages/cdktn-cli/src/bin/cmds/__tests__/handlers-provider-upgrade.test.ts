@@ -8,7 +8,6 @@ import { DependencyManager } from "@cdktn/cli-core";
 jest.mock("../helper/version-check", () => ({
   displayVersionMessage: jest.fn().mockResolvedValue(undefined),
 }));
-jest.mock("ci-info", () => ({ isCI: false, name: null }));
 
 const mockGetLib = jest.fn();
 jest.mock("@cdktn/cli-core", () => ({

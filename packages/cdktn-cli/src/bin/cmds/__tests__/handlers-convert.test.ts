@@ -48,8 +48,6 @@ jest.mock("../helper/check-environment", () => ({
   checkEnvironment: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("ci-info", () => ({ isCI: false, name: null }));
-
 import { setUsageTelemetryEnabled } from "@cdktn/commons";
 import { convert } from "../handlers";
 

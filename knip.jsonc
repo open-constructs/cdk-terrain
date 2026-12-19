@@ -39,11 +39,7 @@
       ]
     },
     "packages/@cdktn/cli-core": {
-      "project": ["src/**/*.ts"],
-      "ignoreDependencies": [
-        // Referenced by jest.config.js as prettierPath for snapshot formatting.
-        "prettier"
-      ]
+      "project": ["src/**/*.ts"]
     },
     "packages/@cdktn/commons": {
       "project": ["src/**/*.ts"]
