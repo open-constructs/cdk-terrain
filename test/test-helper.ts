@@ -40,6 +40,22 @@ function killProcessTree(child: ReturnType<typeof spawn>) {
   }
 }
 
+// Go module downloads and checksum lookups fail now and then with transient network errors. One retry, because a slow
+// failing attempt plus a retry still has to fit in Jest's hook timeout.
+async function retryOnce<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    console.log(
+      `Retrying after failure: ${e instanceof Error ? e.message : e}`,
+    );
+    return await fn();
+  }
+}
+
+// Healthy Go setup steps take seconds, and two attempts at this timeout fit in Jest's 5 minute hook timeout.
+const GO_SETUP_ATTEMPT_TIMEOUT_MS = 2 * 60 * 1000;
+
 export function packageJsonWithDependency(name: string, version?: string) {
   return expect.objectContaining({
     dependencies: expect.objectContaining({
@@ -297,9 +313,16 @@ export class TestDriver {
     );
   };
 
-  init = async (template: string, additionalOptions = "") => {
+  init = async (
+    template: string,
+    additionalOptions = "",
+    timeoutMs?: number,
+  ) => {
     await this.exec(
       `cdktn init --template ${template} --project-name="typescript-test" --project-description="typescript test app" --local --enable-crash-reporting=false ${additionalOptions}`,
+      [],
+      undefined,
+      timeoutMs,
     );
   };
 
@@ -459,8 +482,15 @@ export class TestDriver {
     init?: { additionalOptions?: string };
     cb?: (workingDirectory) => void;
   }) => {
-    this.switchToTempDir();
-    await this.init("go", options?.init?.additionalOptions);
+    // init runs `go get`; a retry starts again in a fresh directory
+    await retryOnce(async () => {
+      this.switchToTempDir();
+      await this.init(
+        "go",
+        options?.init?.additionalOptions,
+        GO_SETUP_ATTEMPT_TIMEOUT_MS,
+      );
+    });
     this.copyFiles("cdktf.json");
     this.copyFile("main.go", "main.go");
 
@@ -468,7 +498,9 @@ export class TestDriver {
     options?.cb?.(this.workingDirectory);
 
     // automatically retrieves required jsii-runtime module (used in generated providers)
-    await this.exec("go mod tidy");
+    await retryOnce(() =>
+      this.exec("go mod tidy", [], undefined, GO_SETUP_ATTEMPT_TIMEOUT_MS),
+    );
   };
 
   setupRemoteTemplateProject = async (overrideUrl?: string) => {
