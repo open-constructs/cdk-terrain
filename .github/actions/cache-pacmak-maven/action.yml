@@ -1,0 +1,34 @@
+# Copyright (c) HashiCorp, Inc.
+# SPDX-License-Identifier: MPL-2.0
+
+name: Cache jsii-pacmak Maven repository
+description: >-
+  Points jsii-pacmak's Java build at a fixed Maven local repository via
+  PACMAK_MAVEN_LOCAL_REPOSITORY (read by packages/cdktn/scripts/pack.mjs) and
+  caches it, so `pnpm run package` doesn't download Maven plugins and
+  dependencies from Maven Central on every run.
+
+runs:
+  using: composite
+  steps:
+    - name: Set jsii-pacmak Maven repository
+      id: setup
+      shell: bash
+      run: |
+        echo "PACMAK_MAVEN_LOCAL_REPOSITORY=/usr/local/share/.cache/pacmak-maven" >> "$GITHUB_ENV"
+        echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore jsii-pacmak Maven repository
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        # Skip the cdktn jar that jsii-pacmak installs here. The exclusion needs the `*/*` glob: a plain directory is
+        # archived whole
+        path: |
+          ${{ env.PACMAK_MAVEN_LOCAL_REPOSITORY }}/*/*
+          !${{ env.PACMAK_MAVEN_LOCAL_REPOSITORY }}/io/cdktn
+        # Saved daily: Maven re-checks the cdktn pom's version ranges against Maven Central once their cached metadata
+        # is a day old
+        key: pacmak-maven-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ steps.setup.outputs.date }}
+        restore-keys: |
+          pacmak-maven-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+          pacmak-maven-${{ runner.os }}-
