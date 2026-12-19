@@ -1,10 +1,12 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
 import * as fs from "fs-extra";
+import * as os from "os";
 import * as path from "path";
 import * as ts from "typescript";
 import { generateProviderBindingsFromSchema } from "..";
 import { AttributeType, Block, mkdtemp } from "@cdktn/commons";
+import { CodeMaker } from "codemaker";
 import { schema, SchemaBuilder as S } from "./edge-provider-schema/builder";
 
 const leaf = (name: string, type: AttributeType) =>
@@ -639,5 +641,220 @@ describe("CDKTN_STRUCT_DEDUP_MODE", () => {
     await expect(generate("bogus")).rejects.toThrow(
       'Unknown CDKTN_STRUCT_DEDUP_MODE "bogus" (expected "full" or "compat")',
     );
+  });
+});
+
+// Runs `fn` with CDKTN_STRUCT_DEDUP_REGISTRY set to `file`.
+async function withRegistry<T>(file: string, fn: () => Promise<T>): Promise<T> {
+  const previous = process.env.CDKTN_STRUCT_DEDUP_REGISTRY;
+  process.env.CDKTN_STRUCT_DEDUP_REGISTRY = file;
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) delete process.env.CDKTN_STRUCT_DEDUP_REGISTRY;
+    else process.env.CDKTN_STRUCT_DEDUP_REGISTRY = previous;
+  }
+}
+
+// One resource across provider releases: v2 adds a shorter-named copy of the
+// shape, v3 changes the owner's own shape, v4 gives `odd` that shape too.
+const release = (owner: AttributeType, extra: string[], odd = "number") => {
+  const r = new S()
+    .listBlock({
+      name: "long_name_a",
+      block: leaf("v", owner),
+      minItems: 0,
+      maxItems: 9,
+    })
+    .listBlock({
+      name: "long_name_b",
+      block: leaf("v", "string"),
+      minItems: 0,
+      maxItems: 9,
+    })
+    .listBlock({
+      name: "odd",
+      block: leaf("v", odd as AttributeType),
+      minItems: 0,
+      maxItems: 9,
+    });
+  for (const name of extra) {
+    r.listBlock({ name, block: leaf("v", "string"), minItems: 0, maxItems: 9 });
+  }
+  return schema({
+    name: "dedup",
+    provider: new S().build(),
+    dataSources: {},
+    resources: { rel: r.build() },
+  });
+};
+const v1 = release("string", []);
+const v2 = release("string", ["s"]);
+const v3 = release("number", ["s"]);
+const v4 = release("string", [], "string");
+
+describe("CDKTN_STRUCT_DEDUP_REGISTRY", () => {
+  let dir: string;
+  let file: string;
+  const read = () => fs.readFileSync(file, "utf8");
+  const header = "# cdktn struct registry v1 registry.terraform.io/cdktf/dedup";
+  // Owners are the structs that keep their classes; compat duplicates keep
+  // only their interface and delegating mappers.
+  const owners = (classes: Set<string>) =>
+    [...classes]
+      .filter((c) => c.endsWith("OutputReference"))
+      .map((c) => c.slice(0, -"OutputReference".length))
+      .sort();
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "registry-"));
+    file = path.join(dir, "struct-registry.txt");
+  });
+  afterEach(() => fs.removeSync(dir));
+
+  it("seeds a missing file without changing the output", async () => {
+    const plain = await generate("compat", v1);
+    const seeded = await withRegistry(file, () => generate("compat", v1));
+    expect(seeded.files).toEqual(plain.files);
+    expect(read()).toBe([header, ...owners(seeded.classes), ""].join("\n"));
+    expect(fs.readdirSync(dir)).toEqual(["struct-registry.txt"]);
+  });
+
+  it("is not saved when writing the bindings fails", async () => {
+    const save = jest
+      .spyOn(CodeMaker.prototype, "save")
+      .mockRejectedValueOnce(new Error("disk full"));
+    try {
+      await expect(
+        withRegistry(file, () => generate("compat", v1)),
+      ).rejects.toThrow("disk full");
+    } finally {
+      save.mockRestore();
+    }
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("round-trips unchanged", async () => {
+    const first = await withRegistry(file, () => generate("compat", v1));
+    const text = read();
+    const second = await withRegistry(file, () => generate("compat", v1));
+    expect(second.files).toEqual(first.files);
+    expect(read()).toBe(text);
+  });
+
+  it.each(["compat", "full"])(
+    "%s keeps an owner when a shorter name joins its shape",
+    async (mode) => {
+      await withRegistry(file, () => generate(mode, v1));
+      const pinned = await withRegistry(file, () => generate(mode, v2));
+      const fresh = await generate(mode, v2);
+      expect(pinned.classes).toContain("RelLongNameAOutputReference");
+      expect(pinned.classes).not.toContain("RelSOutputReference");
+      // without the registry the shorter name takes over
+      expect(fresh.classes).not.toContain("RelLongNameAOutputReference");
+    },
+  );
+
+  it("re-elects only when the owner's own shape changes", async () => {
+    await withRegistry(file, () => generate("compat", v1));
+    await withRegistry(file, () => generate("compat", v2));
+    const { classes } = await withRegistry(file, () => generate("compat", v3));
+    expect(classes).toContain("RelLongNameAOutputReference");
+    expect(classes).toContain("RelSOutputReference");
+    expect(classes).not.toContain("RelLongNameBOutputReference");
+  });
+
+  it("only grows", async () => {
+    const seen: string[][] = [];
+    for (const v of [v1, v2, v3, v1]) {
+      await withRegistry(file, () => generate("compat", v));
+      seen.push(read().split("\n").slice(1, -1));
+    }
+    seen.reduce((prev, cur) => {
+      expect(prev.filter((n) => !cur.includes(n))).toEqual([]);
+      return cur;
+    });
+  });
+
+  it.each(["compat", "full"])(
+    "%s keeps two registered owners of one shape, and type-checks",
+    async (mode) => {
+      await withRegistry(file, () => generate(mode, v1));
+      const { classes } = await withRegistry(file, () => generate(mode, v4));
+      expect(classes).toContain("RelLongNameAOutputReference");
+      expect(classes).toContain("RelOddOutputReference");
+      expect(classes).not.toContain("RelLongNameBOutputReference");
+      expect(
+        await withRegistry(file, () => typeErrors(mode, v4, "dedup")),
+      ).toEqual([]);
+    },
+  );
+
+  it("serves only one provider", async () => {
+    const other = release("number", []);
+    const both = {
+      ...v1,
+      provider_schemas: {
+        ...v1.provider_schemas,
+        "registry.terraform.io/cdktf/other":
+          other.provider_schemas!["registry.terraform.io/cdktf/dedup"],
+      },
+    };
+    await expect(
+      withRegistry(file, () => generate("compat", both)),
+    ).rejects.toThrow(
+      "CDKTN_STRUCT_DEDUP_REGISTRY serves one provider, but this run has 2",
+    );
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  // The file records owners, not which owner each duplicate uses: once a
+  // second owner takes on a group's shape, the group's duplicates follow the
+  // shorter owner even though neither they nor their old owner changed.
+  it("moves duplicates to a shorter owner that joins their group", async () => {
+    const uses = ({ files }: Exports) =>
+      files.get("rel/index.ts")!.match(/private _longNameB = new (\w+)/)![1];
+    expect(uses(await withRegistry(file, () => generate("compat", v1)))).toBe(
+      "RelLongNameAList",
+    );
+    expect(uses(await withRegistry(file, () => generate("compat", v4)))).toBe(
+      "RelOddList",
+    );
+  });
+
+  it("rejects a registry kept for another provider", async () => {
+    const text =
+      "# cdktn struct registry v1 registry.terraform.io/cdktf/other\n";
+    fs.writeFileSync(file, text);
+    await expect(
+      withRegistry(file, () => generate("compat", v1)),
+    ).rejects.toThrow(
+      "is the struct registry for registry.terraform.io/cdktf/other, not registry.terraform.io/cdktf/dedup",
+    );
+    expect(read()).toBe(text);
+  });
+
+  it("requires a dedup mode", async () => {
+    await expect(
+      withRegistry(file, () => generate(undefined, v1)),
+    ).rejects.toThrow(
+      "CDKTN_STRUCT_DEDUP_REGISTRY is set but CDKTN_STRUCT_DEDUP_MODE is not",
+    );
+  });
+
+  it.each([
+    ["an unknown header", "# cdktn struct registry v2\nRelOdd\n", "line 1"],
+    [
+      "a header without a provider",
+      "# cdktn struct registry v1\nRelOdd\n",
+      "line 1",
+    ],
+    ["a line that is not a name", `${header}\nRel Odd\n`, ":2:"],
+  ])("rejects %s and leaves the file alone", async (_, text, where) => {
+    fs.writeFileSync(file, text);
+    await expect(
+      withRegistry(file, () => generate("compat", v1)),
+    ).rejects.toThrow(where);
+    expect(read()).toBe(text);
   });
 });

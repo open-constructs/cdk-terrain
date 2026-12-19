@@ -29,6 +29,7 @@ import {
 } from "./models";
 import { detectAttributeLoops } from "./loop-detection";
 import { deduplicateStructs } from "./struct-dedup";
+import { StructRegistry } from "./struct-registry";
 import { shouldSkipAttribute } from "./skipped-attributes";
 
 // Can't be used in expressions like "export * as <keyword> from ... "
@@ -135,6 +136,29 @@ function readDedupMode(): DedupMode | undefined {
   return mode;
 }
 
+/**
+ * Loads CDKTN_STRUCT_DEDUP_REGISTRY. Callers load it once per run and save it
+ * only after the bindings are written. It holds bare struct names, which
+ * collide across providers, so it serves exactly one provider.
+ */
+export function readStructRegistry(
+  providers: string[],
+): StructRegistry | undefined {
+  const file = process.env.CDKTN_STRUCT_DEDUP_REGISTRY;
+  if (!file) return undefined;
+  if (!readDedupMode()) {
+    throw new Error(
+      "CDKTN_STRUCT_DEDUP_REGISTRY is set but CDKTN_STRUCT_DEDUP_MODE is not",
+    );
+  }
+  if (providers.length > 1) {
+    throw new Error(
+      `CDKTN_STRUCT_DEDUP_REGISTRY serves one provider, but this run has ${providers.length}: ${providers.join(", ")}`,
+    );
+  }
+  return providers.length ? StructRegistry.load(file) : undefined;
+}
+
 class Parser {
   private structs = new Array<Struct>();
 
@@ -143,6 +167,7 @@ class Parser {
     private usedBaseNames: Map<string, string>,
     private targetVersions?: TerraformTargetVersions,
     private dedupMode?: DedupMode,
+    private structRegistry?: StructRegistry,
   ) {}
 
   private uniqueClassName(className: string): string {
@@ -302,7 +327,11 @@ class Parser {
 
     if (this.dedupMode) {
       const compatible = this.dedupMode === "compat";
-      const removedStructs = deduplicateStructs(attributes, compatible);
+      const removedStructs = deduplicateStructs(
+        attributes,
+        compatible,
+        this.structRegistry,
+      );
       if (compatible) {
         removedStructs.forEach((winner, st) => (st.sharesWith = winner));
       } else {
@@ -759,7 +788,10 @@ export class ResourceParser {
   private resources: Record<string, ResourceModel> = {};
   private readonly dedupMode = readDedupMode();
 
-  constructor(private readonly targetVersions?: TerraformTargetVersions) {}
+  constructor(
+    private readonly targetVersions?: TerraformTargetVersions,
+    private readonly structRegistry?: StructRegistry,
+  ) {}
 
   public parse(
     fqpn: FQPN,
@@ -771,12 +803,14 @@ export class ResourceParser {
     if (this.resources[type]) {
       return this.resources[type];
     }
+    this.structRegistry?.claim(fqpn);
 
     const parser = new Parser(
       this.uniqueClassnames,
       this.uniqueBaseNames,
       this.targetVersions,
       this.dedupMode,
+      this.structRegistry,
     );
     const resource = parser.resourceFrom(
       fqpn,
