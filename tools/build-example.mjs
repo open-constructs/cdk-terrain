@@ -83,8 +83,9 @@ async function runWithRetry(command, attempts = 5, backoffSeconds = 30) {
 }
 
 async function main() {
-  if (exampleToBuild.startsWith("@examples/java-")) {
-    // Maven Central can rate-limit CI runners
+  // Maven Central can rate-limit CI runners. Gradle examples first download from it in synth.
+  const isJava = exampleToBuild.startsWith("@examples/java-");
+  if (isJava) {
     await runWithRetry(`reinstall`, 2);
   } else {
     // No retry: the Python and Go scripts delete a lockfile first, so they can't run twice
@@ -92,7 +93,11 @@ async function main() {
   }
   await runWithRetry(`build`);
   await runInExample(`beforeSynth`);
-  await runInExample(`synth`);
+  if (isJava) {
+    await runWithRetry(`synth`, 2);
+  } else {
+    await runInExample(`synth`);
+  }
 }
 
 (async function catchUnhandledRejections() {
