@@ -71,9 +71,16 @@ export function seedTerraformCliProbeForTests(output?: Promise<string>): void {
 
 function versionOutput(): Promise<string> {
   if (!probe.output) {
-    const output = exec(terraformBinaryName(), ["version"], {
-      timeout: PROBE_TIMEOUT_MS,
-    });
+    // stderr goes to the debug log only: a command that needs the binary
+    // reports it missing itself
+    const output = exec(
+      terraformBinaryName(),
+      ["version"],
+      { timeout: PROBE_TIMEOUT_MS, logStderrAsDebug: true },
+      undefined,
+      undefined,
+      false,
+    );
     output.catch(() => undefined); // the consumers below handle rejection
     probe.output = output;
   }

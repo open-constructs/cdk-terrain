@@ -1,5 +1,9 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
+import * as fs from "fs-extra";
+import * as os from "os";
+import * as path from "path";
+import { logger } from "@cdktn/commons";
 import { TerraformCli, TerraformCliPlan } from "../../lib/models/terraform-cli";
 import { spawnInteractive } from "../../lib/models/interactive-process";
 import { SynthesizedStack } from "../../lib/synth-stack";
@@ -101,6 +105,56 @@ describe("terraform-cli", () => {
         .mockImplementation(unstartablePty(spawnEnoent));
 
       await expect(makeCli().deploy({}, () => {})).rejects.toBe(spawnEnoent);
+    });
+  });
+
+  describe("version", () => {
+    const originalBinaryName = process.env.TERRAFORM_BINARY_NAME;
+    let fixtureDir: string;
+
+    beforeEach(() => {
+      fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "cdktn-tf-version-"));
+      process.env.TERRAFORM_BINARY_NAME = path.join(fixtureDir, "terraform");
+    });
+
+    afterEach(() => {
+      fs.removeSync(fixtureDir);
+      if (originalBinaryName === undefined)
+        delete process.env.TERRAFORM_BINARY_NAME;
+      else process.env.TERRAFORM_BINARY_NAME = originalBinaryName;
+    });
+
+    // terraformCheck recognizes the raw spawn error, so it must arrive unwrapped
+    it("rejects with the spawn error when the binary is missing", async () => {
+      await expect(makeCli().version()).rejects.toMatchObject({
+        code: "ENOENT",
+        path: path.join(fixtureDir, "terraform"),
+      });
+    });
+
+    it("logs the binary's stderr at debug, not as an error", async () => {
+      const binary = path.join(fixtureDir, "terraform");
+      const script = "#!/bin/sh\necho 'version failed' >&2\nexit 1\n";
+      fs.writeFileSync(binary, script, { mode: 0o755 });
+      fs.writeFileSync(
+        `${binary}.cmd`,
+        "@echo version failed 1>&2\r\n@exit /b 1\r\n",
+      );
+      const errorSpy = jest.spyOn(logger, "error").mockImplementation(() => {});
+      const debugSpy = jest.spyOn(logger, "debug").mockImplementation(() => {});
+
+      try {
+        await expect(makeCli().version()).rejects.toThrow(
+          "Terraform CLI not present",
+        );
+        expect(debugSpy).toHaveBeenCalledWith(
+          expect.stringContaining("version failed"),
+        );
+        expect(errorSpy).not.toHaveBeenCalled();
+      } finally {
+        errorSpy.mockRestore();
+        debugSpy.mockRestore();
+      }
     });
   });
 
