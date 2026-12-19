@@ -1,7 +1,10 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    # Composite actions aren't covered by "/"
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: monthly
     labels:
