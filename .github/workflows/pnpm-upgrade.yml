@@ -35,7 +35,7 @@ jobs:
       - name: ensure correct user
         run: chown -R root /__w/cdk-terrain
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
       - name: Setup corepack-managed pnpm
@@ -100,7 +100,7 @@ jobs:
       - name: Mint CDKTN maintainers App token
         id: app-token
         # Pin maintained by Dependabot (github-actions). See .github/dependabot.yml
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.CDKTN_MAINTAINERS_APP_ID }}
           private-key: ${{ secrets.CDKTN_MAINTAINERS_APP_PRIVATE_KEY }}
@@ -115,7 +115,7 @@ jobs:
         run: echo "id=$(gh api "/users/${{ steps.app-token.outputs.app-slug }}[bot]" --jq .id)" >> "$GITHUB_OUTPUT"
 
       - name: Make Pull Request
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           # Git commit details
           branch: automation/pnpm-upgrade
@@ -183,7 +183,7 @@ jobs:
       - name: ensure correct user
         run: chown -R root /__w/cdk-terrain
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
       - name: Setup corepack-managed pnpm
@@ -231,7 +231,7 @@ jobs:
       - name: Mint CDKTN maintainers App token
         id: app-token
         # Pin maintained by Dependabot (github-actions). See .github/dependabot.yml
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.CDKTN_MAINTAINERS_APP_ID }}
           private-key: ${{ secrets.CDKTN_MAINTAINERS_APP_PRIVATE_KEY }}
@@ -246,7 +246,7 @@ jobs:
         run: echo "id=$(gh api "/users/${{ steps.app-token.outputs.app-slug }}[bot]" --jq .id)" >> "$GITHUB_OUTPUT"
 
       - name: Make Pull Request
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           # Git commit details
           branch: automation/pnpm-upgrade-${{ matrix.pr.name }}
@@ -282,7 +282,7 @@ jobs:
       - name: ensure correct user
         run: chown -R root /__w/cdk-terrain
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
       - name: Setup corepack-managed pnpm
@@ -313,7 +313,7 @@ jobs:
       - name: Mint CDKTN maintainers App token
         id: app-token
         # Pin maintained by Dependabot (github-actions). See .github/dependabot.yml
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.CDKTN_MAINTAINERS_APP_ID }}
           private-key: ${{ secrets.CDKTN_MAINTAINERS_APP_PRIVATE_KEY }}
@@ -328,7 +328,7 @@ jobs:
         run: echo "id=$(gh api "/users/${{ steps.app-token.outputs.app-slug }}[bot]" --jq .id)" >> "$GITHUB_OUTPUT"
 
       - name: Make Pull Request
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           # Git commit details
           branch: automation/pnpm-upgrade-jsii
