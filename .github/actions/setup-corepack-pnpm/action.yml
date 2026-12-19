@@ -4,9 +4,9 @@
 name: Setup corepack-managed pnpm (cached)
 description: >-
   Enables corepack, activates the pnpm version pinned in
-  package.json#packageManager, and caches both the corepack-managed pnpm binary
-  and the pnpm content-addressed store. Node must already be on PATH (run
-  actions/setup-node before this action).
+  package.json#packageManager, and caches the corepack-managed pnpm binary, the
+  pnpm content-addressed store and pnpm's record of verified lockfiles. Node must
+  already be on PATH (run actions/setup-node before this action).
 
 runs:
   using: composite
@@ -41,3 +41,23 @@ runs:
         key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pnpm-lock.yaml') }}
         restore-keys: |
           pnpm-store-${{ runner.os }}-${{ runner.arch }}-
+
+    # lockfile-verified.jsonl is pnpm's record of lockfiles that passed the supply-chain check (minimumReleaseAge), so an
+    # unchanged lockfile skips the registry requests that check makes.
+    - name: Pin pnpm cache path
+      id: pnpm-cache
+      shell: bash
+      run: |
+        echo "PNPM_CONFIG_CACHE_DIR=${{ runner.temp }}/pnpm-cache" >> "$GITHUB_ENV"
+        echo "pnpm-version=$(pnpm --version)" >> "$GITHUB_OUTPUT"
+
+    # Keyed per job so each job family saves a record of the lockfiles it installs, and on the pnpm version, without a
+    # cross-version restore key, so a pnpm upgrade starts with a fresh record. pnpm-workspace.yaml holds the policy the
+    # record vouches for, so a policy change re-runs the check.
+    - name: Restore pnpm verified-lockfile record
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/pnpm-cache/lockfile-verified.jsonl
+        key: pnpm-verified-${{ runner.os }}-${{ runner.arch }}-${{ steps.pnpm-cache.outputs.pnpm-version }}-${{ github.job }}-${{ hashFiles('**/pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
+        restore-keys: |
+          pnpm-verified-${{ runner.os }}-${{ runner.arch }}-${{ steps.pnpm-cache.outputs.pnpm-version }}-${{ github.job }}-
