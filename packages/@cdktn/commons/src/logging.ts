@@ -1,6 +1,6 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
-import { configure, getLogger } from "log4js";
+import { configure, getLogger, levels } from "log4js";
 import * as fs from "fs-extra";
 import * as path from "path";
 import * as Sentry from "@sentry/node";
@@ -61,22 +61,26 @@ const logger = {
   },
 
   useDefaultLevel() {
-    cliLogger.level = process.env.CDKTF_LOG_LEVEL || "INFO";
+    cliLogger.level = defaultLevel;
   },
 };
 
 const logFileName = "cdktf.log";
+const logFileDirectory = process.env.CDKTF_LOG_FILE_DIRECTORY;
+const logToFile =
+  !!logFileDirectory &&
+  fs.existsSync(logFileDirectory) &&
+  fs.statSync(logFileDirectory).isDirectory();
+const defaultLevel = logToFile
+  ? levels.DEBUG
+  : levels.getLevel(process.env.CDKTF_LOG_LEVEL || "", levels.INFO);
 
-if (
-  process.env.CDKTF_LOG_FILE_DIRECTORY &&
-  fs.existsSync(process.env.CDKTF_LOG_FILE_DIRECTORY) &&
-  fs.statSync(process.env.CDKTF_LOG_FILE_DIRECTORY).isDirectory()
-) {
+if (logToFile) {
   configure({
     appenders: {
       cdktf: {
         type: "file",
-        filename: path.join(process.env.CDKTF_LOG_FILE_DIRECTORY, logFileName),
+        filename: path.join(logFileDirectory, logFileName),
       },
     },
     categories: { default: { appenders: ["cdktf"], level: "debug" } },
@@ -88,9 +92,9 @@ if (
     appenders: { out: { type: "stdout", layout: { type: layoutType } } },
     categories: { default: { appenders: ["out"], level: "info" } },
   });
-  // configure() resets the level, and throws if given one it doesn't know, so set it afterwards
-  logger.useDefaultLevel();
 }
+// configure() resets the level, and throws if given one it doesn't know, so set it afterwards
+logger.useDefaultLevel();
 
 const processLoggerDebug = (chunk: Buffer | string | Uint8Array) => {
   logger.debug(chunk.toString());
