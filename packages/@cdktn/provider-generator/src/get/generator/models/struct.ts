@@ -12,6 +12,13 @@ export class Struct {
     public readonly nestingMode: string = "",
   ) {}
 
+  // Compatible dedup: keeps this struct's interface; its mappers delegate here.
+  public sharesWith?: Struct;
+
+  public get interfaceOnly(): boolean {
+    return this.sharesWith !== undefined;
+  }
+
   public get assignableAttributes(): AttributeModel[] {
     return this.attributes.filter((attribute) => attribute.isAssignable);
   }
@@ -91,6 +98,7 @@ export class Struct {
   }
 
   public get exportCount(): number {
+    if (this.interfaceOnly) return 2; // self + toTerraform, as below
     let count = 1; // self
     count += 1; // toTerraform function
 
