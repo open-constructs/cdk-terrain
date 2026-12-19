@@ -17,6 +17,11 @@ const HASH_LEN = 32;
 const S_IFLNK = 0o120000;
 const S_IFREG = 0o100000;
 const PERM_MASK = 0o7777;
+// Symlink permission bits carry no meaning on access and are not tracked by
+// Git, yet lstat reports different values across OSes (Linux always 777,
+// macOS 777 & ~umask, typically 755). Pinning to 777 keeps Linux hashes
+// unchanged and makes canonical hashes and zip bytes match across OSes.
+const SYMLINK_PERM = 0o777;
 // "version made by" host byte; unzip only honors unix mode attrs when set
 const ZIP_OS_UNIX = 3;
 // Pinned so archives are byte-reproducible across synths. fflate encodes
@@ -384,7 +389,7 @@ export function archiveSync(
           strToU8(targetText),
           {
             os: ZIP_OS_UNIX,
-            attrs: zipAttrs(S_IFLNK | (stat.mode & PERM_MASK)),
+            attrs: zipAttrs(S_IFLNK | SYMLINK_PERM),
             level: 0,
           },
         ];
@@ -546,13 +551,15 @@ function legacyHashPath(
  * - files:      `F <mode> <relPath>\0<size>\0` + content, where `<mode>` is
  *               the octal permission mask (`0o7777` bits) that archiveSync
  *               preserves in zip external attributes,
- * - symlinks:   `L <mode> <relPath>\0<target byte length>\0` + target, where
- *               `<target>` is, for a target inside the asset root, the
- *               target resolved to a `/`-separated path relative to the
- *               root (see {@link resolveLinkTarget}) — so the hash does not
+ * - symlinks:   `L 777 <relPath>\0<target byte length>\0` + target, using the
+ *               constant `777` mode that archiveSync writes in zip external
+ *               attributes (symlink permission bits vary by OS and carry no
+ *               meaning), where `<target>` is, for a target inside the asset
+ *               root, the target resolved to a `/`-separated path relative to
+ *               the root (see {@link resolveLinkTarget}) — so the hash does not
  *               depend on checkout location, and is not sensitive to
- *               `\`-separated Windows link text within one operating
- *               system. For a target outside the root that is itself a
+ *               `\`-separated Windows link text or OS-specific symlink mode
+ *               bits. For a target outside the root that is itself a
  *               portable absolute path (a POSIX path such as `/opt/...`),
  *               `<target>` is the raw on-disk link text, since that already
  *               means the same thing anywhere. For any other target outside
@@ -591,7 +598,6 @@ function canonicalHashPath(
    */
   function hashRecursion(p: string, relPath: string, isRoot = false) {
     const stat = isRoot ? fs.statSync(p) : fs.lstatSync(p);
-    const mode = (stat.mode & PERM_MASK).toString(8);
     if (stat.isSymbolicLink()) {
       const link = resolveLinkTarget(p, src);
       const target = link.withinRoot
@@ -599,9 +605,11 @@ function canonicalHashPath(
         : link.portableAbsolute
           ? link.rawText
           : link.relativeToLink;
-      hash.update(`L ${mode} ${relPath}\0${Buffer.byteLength(target)}\0`);
+      const linkMode = SYMLINK_PERM.toString(8);
+      hash.update(`L ${linkMode} ${relPath}\0${Buffer.byteLength(target)}\0`);
       hash.update(target);
     } else if (stat.isFile()) {
+      const mode = (stat.mode & PERM_MASK).toString(8);
       const data = fs.readFileSync(p);
       hash.update(`F ${mode} ${relPath}\0${data.length}\0`);
       hash.update(data);
