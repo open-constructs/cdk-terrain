@@ -354,8 +354,17 @@ export class TerraformAsset extends Construct implements IAsset {
     fs.rmSync(packagingFile, { force: true });
 
     // An artifact an identical asset staged earlier this synth is copied
-    // rather than built or packed again.
-    const donor = matchKey ? findStagedArtifact(root, matchKey) : undefined;
+    // rather than built or packed again. An asset never copies from its own
+    // path: a repeated synth of one app finds it registered, and it is about
+    // to be replaced.
+    const registered = matchKey
+      ? findStagedArtifact(root, matchKey)
+      : undefined;
+    const donor =
+      registered !== undefined &&
+      path.resolve(registered) !== path.resolve(targetPath)
+        ? registered
+        : undefined;
     const write = (dest: string) => {
       if (donor === undefined) {
         this.staging.stage(dest);
