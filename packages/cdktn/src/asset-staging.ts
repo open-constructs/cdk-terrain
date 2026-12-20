@@ -131,6 +131,67 @@ function hashCacheFor(root: IConstruct): Map<string, string> {
 }
 
 /**
+ * Staged artifacts of this synth, by match key (see `AssetStaging._matchKey`),
+ * per construct-tree root. A later asset with the same key copies the artifact
+ * instead of building or packing it again. Scoped to the root for the same
+ * reason as {@link hashCachesByRoot}.
+ */
+const stagedArtifactsByRoot = new WeakMap<IConstruct, Map<string, string>>();
+
+/**
+ * Absolute path of the artifact already staged this synth for `matchKey`, if
+ * it is still on disk.
+ *
+ * @internal
+ */
+export function findStagedArtifact(
+  root: IConstruct,
+  matchKey: string,
+): string | undefined {
+  const staged = stagedArtifactsByRoot.get(root)?.get(matchKey);
+  return staged !== undefined && fs.existsSync(staged) ? staged : undefined;
+}
+
+/**
+ * Record the absolute path of a successfully staged artifact for `matchKey`.
+ *
+ * @internal
+ */
+export function registerStagedArtifact(
+  root: IConstruct,
+  matchKey: string,
+  artifactPath: string,
+): void {
+  let staged = stagedArtifactsByRoot.get(root);
+  if (!staged) {
+    staged = new Map();
+    stagedArtifactsByRoot.set(root, staged);
+  }
+  // The first artifact for a key stays the copy source.
+  if (!staged.has(matchKey)) {
+    staged.set(matchKey, artifactPath);
+  }
+}
+
+/**
+ * Identity of keyless bundler instances, so the same instance matches itself
+ * and two instances never match. Held weakly: no property is added to the
+ * user's bundler and the entry dies with it.
+ */
+const bundlerIds = new WeakMap<IAssetBundler, number>();
+let nextBundlerId = 0;
+
+/** Stable number identifying a bundler instance. */
+function bundlerId(bundler: IAssetBundler): number {
+  let id = bundlerIds.get(bundler);
+  if (id === undefined) {
+    id = nextBundlerId++;
+    bundlerIds.set(bundler, id);
+  }
+  return id;
+}
+
+/**
  * Eager-build scratch directories awaiting cleanup, swept on process exit or
  * an interrupting signal.
  *
@@ -267,6 +328,7 @@ export class AssetStaging extends Construct implements IAsset {
   private readonly hasExclusions: boolean;
   private readonly hashCache: Map<string, string>;
   private readonly bundler?: IAssetBundler;
+  private readonly assetHashType?: AssetHashType;
 
   /**
    * Whether the `canonicalAssetHashes` feature flag is enabled. Besides
@@ -308,6 +370,7 @@ export class AssetStaging extends Construct implements IAsset {
     this.isDirectory = props.packaging.producesDirectory;
     this.hashCache = hashCacheFor(this.node.root);
     this.bundler = props.bundler;
+    this.assetHashType = props.assetHashType;
     this.canonicalAssetHashes = !!this.node.tryGetContext(
       CANONICAL_ASSET_HASHES,
     );
@@ -385,6 +448,60 @@ export class AssetStaging extends Construct implements IAsset {
         // Out-of-range value from a non-TypeScript caller.
         throw assetHashTypeUnknown(id, assetHashType);
     }
+  }
+
+  /**
+   * Key under which assets in one synth produce the same staged artifact, or
+   * undefined when the asset must never share one.
+   *
+   * Everything that can change the staged bytes is part of it: the hash, the
+   * packaging, the source path, the ignore settings, the hash scheme and the
+   * bundler. An `OUTPUT`-hashed bundler build leaves the bundler out, because
+   * the hash is of the built bytes. Symlink handling is not part of the key:
+   * core never follows links, and both assets read one filesystem in one synth.
+   *
+   * @param packagingId - names the packaging, and the file name for a
+   *   non-directory one
+   * @internal
+   */
+  public _matchKey(packagingId: string): string | undefined {
+    // Without a cacheKey the ignore behavior cannot be compared.
+    if (this.ignoreStrategy.cacheKey === undefined) {
+      return undefined;
+    }
+    let bundler: string | null = "none";
+    if (this.bundler) {
+      if (this.assetHashType === AssetHashType.OUTPUT) {
+        bundler = null;
+      } else if (this.bundler.bundlerKey) {
+        bundler = `key:${this.bundler.bundlerKey}`;
+      } else {
+        bundler = `instance:${bundlerId(this.bundler)}`;
+      }
+    }
+    return JSON.stringify({
+      assetHash: this.assetHash,
+      packaging: packagingId,
+      sourcePath: path.resolve(this.sourcePath),
+      ignore: this.ignoreStrategy.cacheKey,
+      canonical: this.canonicalAssetHashes,
+      bundler,
+    });
+  }
+
+  /**
+   * Drop the eager `OUTPUT` build and its scratch directory, for an asset whose
+   * artifact is copied from an earlier one instead of staged.
+   *
+   * @internal
+   */
+  public _discardEagerBuild(): void {
+    if (this.eagerBuild) {
+      const { scratch } = this.eagerBuild;
+      this.eagerBuild = undefined;
+      this.cleanupScratch(scratch);
+    }
+    this.staged = true;
   }
 
   /**

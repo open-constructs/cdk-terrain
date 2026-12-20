@@ -402,6 +402,11 @@ export interface IAssetBundler {
    * changed build silently reuses a stale artifact. {@link BundlerKey} builds
    * one from an ordered set of parts.
    *
+   * Within one synth, assets with the same source, hash, packaging and
+   * `bundlerKey` share one build: the first runs the bundler and the rest copy
+   * its staged artifact. A bundler without a key is shared only by assets that
+   * use the same bundler object.
+   *
    * Mirrors {@link IIgnoreStrategy.cacheKey}: omit it when the build cannot be
    * summarized as a string, and fall back to `extraHash`.
    *

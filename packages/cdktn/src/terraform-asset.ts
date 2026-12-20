@@ -10,9 +10,15 @@ import {
   IAssetBundler,
   IAssetPackaging,
 } from "./assets";
-import { AssetStaging, stackRequiresBundling } from "./asset-staging";
+import {
+  AssetStaging,
+  findStagedArtifact,
+  registerStagedArtifact,
+  stackRequiresBundling,
+} from "./asset-staging";
 import { IIgnoreStrategy } from "./ignore-strategy";
 import {
+  copySync,
   findFileAboveCwd,
   reanchorJunctions,
   renameSyncWithRetry,
@@ -101,6 +107,11 @@ export interface TerraformAssetConfig {
    * Under `SOURCE` hashing or a fixed `assetHash`, a synth keeps the artifact
    * already staged for the same hash and `type`. See `extraHash` for inputs
    * the hash cannot see; deleting the output directory also forces a rebuild.
+   *
+   * Within one synth, assets with the same source, hash, packaging and
+   * `bundlerKey` (or the same bundler object, when it has no key) build once;
+   * the others copy the staged result. Under `OUTPUT` hashing every asset still
+   * builds, but identical outputs are packed once.
    *
    * @default - the source is staged verbatim, with no build step
    */
@@ -327,15 +338,36 @@ export class TerraformAsset extends Construct implements IAsset {
       type: AssetType[this.type],
       fileName: this.packaging.producesDirectory ? undefined : this.fileName,
     });
+    const matchKey = this.staging._matchKey(stagedPackaging);
+    const root = this.node.root;
     if (
       this.reusesStagedArtifact &&
       fs.existsSync(targetPath) &&
       fs.existsSync(packagingFile) &&
       fs.readFileSync(packagingFile, "utf8") === stagedPackaging
     ) {
+      if (matchKey) {
+        registerStagedArtifact(root, matchKey, targetPath);
+      }
       return;
     }
     fs.rmSync(packagingFile, { force: true });
+
+    // An artifact an identical asset staged earlier this synth is copied
+    // rather than built or packed again.
+    const donor = matchKey ? findStagedArtifact(root, matchKey) : undefined;
+    const write = (dest: string) => {
+      if (donor === undefined) {
+        this.staging.stage(dest);
+      } else if (this.packaging.producesDirectory) {
+        copySync(donor, dest);
+      } else {
+        fs.copyFileSync(donor, dest);
+      }
+    };
+    if (donor !== undefined) {
+      this.staging._discardEagerBuild();
+    }
 
     if (!this.reusesStagedArtifact) {
       fs.rmSync(hashFolder, { recursive: true, force: true });
@@ -344,7 +376,10 @@ export class TerraformAsset extends Construct implements IAsset {
       } else {
         fs.mkdirSync(path.dirname(targetPath), { recursive: true });
       }
-      this.staging.stage(targetPath);
+      write(targetPath);
+      if (matchKey) {
+        registerStagedArtifact(root, matchKey, targetPath);
+      }
       return;
     }
 
@@ -354,7 +389,7 @@ export class TerraformAsset extends Construct implements IAsset {
     const stagingFolder = `${hashFolder}.staging`;
     fs.mkdirSync(stagingFolder, { recursive: true });
     try {
-      this.staging.stage(
+      write(
         this.packaging.producesDirectory
           ? stagingFolder
           : path.join(stagingFolder, this.fileName),
@@ -376,5 +411,8 @@ export class TerraformAsset extends Construct implements IAsset {
       throw err;
     }
     fs.writeFileSync(packagingFile, stagedPackaging);
+    if (matchKey) {
+      registerStagedArtifact(root, matchKey, targetPath);
+    }
   }
 }
