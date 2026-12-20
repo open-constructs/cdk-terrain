@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Assets with the same source, hash, packaging and bundler build and pack
 // once per synth; every asset still gets its own staged artifact.
+/* eslint-disable jest/no-standalone-expect, jest/no-conditional-expect, jest/expect-expect --
+   the case tables hand their verification to the test body as closures, and
+   the symlink test is skipped on win32 through an aliased `test`. */
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -9,7 +12,7 @@ import {
   AssetHashType,
   AssetType,
   BundleResult,
-  IAssetBundler,
+  IIgnoreStrategy,
   Testing,
   TerraformAsset,
   TerraformAssetConfig,
@@ -20,19 +23,46 @@ import { CANONICAL_ASSET_HASHES } from "../src/features";
 const tempDir = () =>
   fs.mkdtempSync(path.join(os.tmpdir(), "cdktn-asset-dedup-test-"));
 
-// Counts its own runs; `built` is the file content it produces.
-const countingBundler = (bundlerKey?: string, built = "built") => {
+interface CountingBundlerOptions {
+  bundlerKey?: string;
+  // File name and content the bundler writes; `content` may be changed later.
+  content?: string;
+  entryName?: string;
+  // Produce a single-file artifact named `outputFileName` instead of a directory.
+  outputFileName?: string;
+  failOnFirstRun?: boolean;
+}
+
+// Counts its own runs.
+const countingBundler = (o: CountingBundlerOptions = {}) => {
   const bundler = {
     runs: 0,
-    bundlerKey,
+    content: o.content ?? "built",
+    bundlerKey: o.bundlerKey,
+    outputFileName: o.outputFileName,
     bundle: (opts: { outputDir: string }) => {
       bundler.runs++;
-      fs.writeFileSync(path.join(opts.outputDir, "index.txt"), built);
+      if (o.failOnFirstRun && bundler.runs === 1) {
+        throw new Error("bundler boom");
+      }
+      if (o.outputFileName) {
+        const file = path.join(opts.outputDir, o.outputFileName);
+        fs.writeFileSync(file, bundler.content);
+        return BundleResult.file(file);
+      }
+      fs.writeFileSync(
+        path.join(opts.outputDir, o.entryName ?? "index.txt"),
+        bundler.content,
+      );
       return BundleResult.directory(opts.outputDir);
     },
   };
   return bundler;
 };
+const keyed = (content?: string) =>
+  countingBundler({ bundlerKey: "k", content });
+const totalRuns = (bundlers: { runs: number }[]) =>
+  bundlers.reduce((n, b) => n + b.runs, 0);
 
 describe("identical TerraformAssets in one synth", () => {
   let srcDir: string;
@@ -52,7 +82,9 @@ describe("identical TerraformAssets in one synth", () => {
   const newApp = (canonical = true) =>
     Testing.app({
       outdir,
-      context: { [CANONICAL_ASSET_HASHES]: canonical ? "true" : "false" },
+      // Testing.app would otherwise force every future flag on.
+      enableFutureFlags: false,
+      context: { [CANONICAL_ASSET_HASHES]: canonical },
     });
 
   const addAssets = (
@@ -75,101 +107,252 @@ describe("identical TerraformAssets in one synth", () => {
     path.join(outdir, "stacks", TerraformStack.of(asset).node.id, asset.path);
 
   const bytes = (asset: TerraformAsset) => fs.readFileSync(staged(asset));
-
-  test("seven assets with separate bundler instances of one bundlerKey build once and stage identical bytes", () => {
-    const app = newApp();
-    const stack = new TerraformStack(app, "s");
-    const bundlers = Array.from({ length: 7 }, () => countingBundler("k"));
-    const assets = addAssets(stack, 7, (i) => ({ bundler: bundlers[i] }));
-    app.synth();
-
-    expect(bundlers.reduce((n, b) => n + b.runs, 0)).toBe(1);
-    expect(new Set(assets.map(staged)).size).toBe(7);
+  const read = (asset: TerraformAsset, name = "index.txt") =>
+    fs.readFileSync(path.join(staged(asset), name), "utf8");
+  const listing = (asset: TerraformAsset) =>
+    fs.readdirSync(staged(asset)).sort();
+  const expectAllIdentical = (assets: TerraformAsset[]) => {
     for (const asset of assets) {
       expect(bytes(asset).equals(bytes(assets[0]))).toBe(true);
     }
+  };
+
+  describe("matching assets build once", () => {
+    test("seven assets with separate bundler instances of one bundlerKey build once and stage identical bytes", () => {
+      const app = newApp();
+      const stack = new TerraformStack(app, "s");
+      const bundlers = Array.from({ length: 7 }, () => keyed());
+      const assets = addAssets(stack, 7, (i) => ({ bundler: bundlers[i] }));
+      app.synth();
+
+      expect(totalRuns(bundlers)).toBe(1);
+      expectAllIdentical(assets);
+    });
+
+    test("the same keyed assets across two stacks build once", () => {
+      const app = newApp();
+      const bundlers = Array.from({ length: 4 }, () => keyed());
+      const assets = [
+        ...addAssets(new TerraformStack(app, "s1"), 2, (i) => ({
+          bundler: bundlers[i],
+        })),
+        ...addAssets(new TerraformStack(app, "s2"), 2, (i) => ({
+          bundler: bundlers[i + 2],
+        })),
+      ];
+      app.synth();
+
+      expect(totalRuns(bundlers)).toBe(1);
+      expectAllIdentical(assets);
+    });
+
+    test("keyless bundlers share a build only when it is the same instance", () => {
+      const app = newApp();
+      const stack = new TerraformStack(app, "s");
+      const separate = Array.from({ length: 3 }, () => countingBundler());
+      addAssets(stack, 3, (i) => ({ bundler: separate[i] }), "separate");
+      const shared = countingBundler();
+      const sharedAssets = addAssets(
+        stack,
+        3,
+        () => ({ bundler: shared }),
+        "shared",
+      );
+      app.synth();
+
+      expect(separate.map((b) => b.runs)).toEqual([1, 1, 1]);
+      expect(shared.runs).toBe(1);
+      expectAllIdentical(sharedAssets);
+    });
+
+    test("a frozen bundler can be shared", () => {
+      let runs = 0;
+      const bundler = Object.freeze({
+        bundle: (opts: { outputDir: string }) => {
+          runs++;
+          fs.writeFileSync(path.join(opts.outputDir, "index.txt"), "built");
+          return BundleResult.directory(opts.outputDir);
+        },
+      });
+      const app = newApp();
+      const assets = addAssets(new TerraformStack(app, "s"), 2, () => ({
+        bundler,
+      }));
+      app.synth();
+
+      expect(runs).toBe(1);
+      expectAllIdentical(assets);
+    });
+
+    test("keyed SOURCE assets also build once with canonicalAssetHashes off", () => {
+      const app = newApp(false);
+      const stack = new TerraformStack(app, "s");
+      const bundlers = Array.from({ length: 3 }, () => keyed());
+      const assets = addAssets(stack, 3, (i) => ({ bundler: bundlers[i] }));
+      app.synth();
+
+      expect(totalRuns(bundlers)).toBe(1);
+      expectAllIdentical(assets);
+    });
   });
 
-  test("the same keyed assets across two stacks build once", () => {
-    const app = newApp();
-    const bundlers = Array.from({ length: 4 }, () => countingBundler("k"));
-    const assets = [
-      ...addAssets(new TerraformStack(app, "s1"), 2, (i) => ({
-        bundler: bundlers[i],
-      })),
-      ...addAssets(new TerraformStack(app, "s2"), 2, (i) => ({
-        bundler: bundlers[i + 2],
-      })),
+  describe("assets that must not share", () => {
+    const srcDir2 = () => {
+      const dir = tempDir();
+      fs.writeFileSync(path.join(dir, "b.txt"), "other");
+      return dir;
+    };
+    // Each case adds assets, and returns what to verify after the synth.
+    type Case = (
+      app: ReturnType<typeof newApp>,
+      stack: TerraformStack,
+    ) => () => void;
+    const cases: [string, Case][] = [
+      [
+        "different bundlerKey over one source",
+        (_app, stack) => {
+          const bundlers = [
+            countingBundler({ bundlerKey: "k1" }),
+            countingBundler({ bundlerKey: "k2" }),
+          ];
+          addAssets(stack, 2, (i) => ({ bundler: bundlers[i] }));
+          return () => expect(bundlers.map((b) => b.runs)).toEqual([1, 1]);
+        },
+      ],
+      [
+        "one CUSTOM hash over two source directories",
+        (_app, stack) => {
+          const other = srcDir2();
+          const assets = [srcDir, other].map(
+            (p, i) =>
+              new TerraformAsset(stack, `a${i}`, {
+                path: p,
+                type: AssetType.DIRECTORY,
+                assetHash: "same",
+              }),
+          );
+          return () => {
+            fs.rmSync(other, { recursive: true, force: true });
+            expect(listing(assets[0])).toEqual(["a.txt"]);
+            expect(listing(assets[1])).toEqual(["b.txt"]);
+            expect(read(assets[1], "b.txt")).toBe("other");
+          };
+        },
+      ],
+      [
+        "one CUSTOM hash over one source with different excludes",
+        (_app, stack) => {
+          fs.writeFileSync(path.join(srcDir, "b.txt"), "other");
+          const assets = addAssets(stack, 2, (i) => ({
+            type: AssetType.DIRECTORY,
+            assetHash: "same",
+            exclude: i === 0 ? ["b.txt"] : undefined,
+          }));
+          return () => {
+            expect(listing(assets[0])).toEqual(["a.txt"]);
+            expect(listing(assets[1])).toEqual(["a.txt", "b.txt"]);
+          };
+        },
+      ],
+      [
+        "an ignoreStrategy without a cacheKey",
+        (_app, stack) => {
+          const ignoreStrategy: IIgnoreStrategy = { ignores: () => false };
+          const bundlers = Array.from({ length: 3 }, () => keyed());
+          addAssets(stack, 3, (i) => ({
+            bundler: bundlers[i],
+            ignoreStrategy,
+          }));
+          return () => expect(totalRuns(bundlers)).toBe(3);
+        },
+      ],
+      [
+        "different file names for a FILE artifact",
+        (_app, stack) => {
+          const bundlers = ["one.zip", "two.zip"].map((outputFileName) =>
+            countingBundler({
+              bundlerKey: "k",
+              outputFileName,
+              content: outputFileName,
+            }),
+          );
+          const assets = addAssets(stack, 2, (i) => ({
+            type: AssetType.FILE,
+            bundler: bundlers[i],
+          }));
+          return () => {
+            expect(bundlers.map((b) => b.runs)).toEqual([1, 1]);
+            expect(path.basename(staged(assets[0]))).toBe("one.zip");
+            expect(path.basename(staged(assets[1]))).toBe("two.zip");
+            expect(bytes(assets[1]).toString()).toBe("two.zip");
+          };
+        },
+      ],
+      [
+        "stacks whose canonicalAssetHashes context differs",
+        (app) => {
+          const stacks = [true, false].map((value, i) => {
+            const stack = new TerraformStack(app, `ctx${i}`);
+            stack.node.setContext(CANONICAL_ASSET_HASHES, value);
+            return stack;
+          });
+          const bundlers = [keyed(), keyed()];
+          const assets = stacks.map(
+            (stack, i) =>
+              new TerraformAsset(stack, "a", {
+                path: srcDir,
+                type: AssetType.ARCHIVE,
+                bundler: bundlers[i],
+              }),
+          );
+          return () => {
+            expect(bundlers.map((b) => b.runs)).toEqual([1, 1]);
+            for (const asset of assets) {
+              expect(fs.statSync(staged(asset)).isFile()).toBe(true);
+            }
+          };
+        },
+      ],
     ];
-    app.synth();
 
-    expect(bundlers.reduce((n, b) => n + b.runs, 0)).toBe(1);
-    for (const asset of assets) {
-      expect(bytes(asset).equals(bytes(assets[0]))).toBe(true);
-    }
-  });
-
-  test("keyless bundlers share a build only when it is the same instance", () => {
-    const app = newApp();
-    const stack = new TerraformStack(app, "s");
-    const separate = Array.from({ length: 3 }, () => countingBundler());
-    addAssets(stack, 3, (i) => ({ bundler: separate[i] }), "separate");
-    const shared = countingBundler();
-    const sharedAssets = addAssets(
-      stack,
-      3,
-      () => ({ bundler: shared }),
-      "shared",
-    );
-    app.synth();
-
-    expect(separate.map((b) => b.runs)).toEqual([1, 1, 1]);
-    expect(shared.runs).toBe(1);
-    for (const asset of sharedAssets) {
-      expect(fs.existsSync(staged(asset))).toBe(true);
-    }
-  });
-
-  test("a custom hash shared by assets with different excludes is not shared", () => {
-    fs.writeFileSync(path.join(srcDir, "b.txt"), "other");
-    const app = newApp();
-    const stack = new TerraformStack(app, "s");
-    const [excluding, including] = addAssets(stack, 2, (i) => ({
-      type: AssetType.DIRECTORY,
-      assetHash: "same",
-      exclude: i === 0 ? ["b.txt"] : undefined,
-    }));
-    app.synth();
-
-    expect(fs.readdirSync(staged(excluding)).sort()).toEqual(["a.txt"]);
-    expect(fs.readdirSync(staged(including)).sort()).toEqual([
-      "a.txt",
-      "b.txt",
-    ]);
-  });
-
-  test("ARCHIVE and DIRECTORY assets of one source each get their own shape", () => {
-    const app = newApp();
-    const stack = new TerraformStack(app, "s");
-    const bundler = () => countingBundler("k");
-    const archive = new TerraformAsset(stack, "archive", {
-      path: srcDir,
-      type: AssetType.ARCHIVE,
-      bundler: bundler(),
+    test.each(cases)("%s", (_name, build) => {
+      const app = newApp();
+      const verify = build(app, new TerraformStack(app, "s"));
+      app.synth();
+      verify();
     });
-    const directory = new TerraformAsset(stack, "directory", {
-      path: srcDir,
-      type: AssetType.DIRECTORY,
-      bundler: bundler(),
-    });
-    expect(directory.assetHash).toBe(archive.assetHash);
-    app.synth();
+  });
 
-    expect(fs.statSync(staged(archive)).isFile()).toBe(true);
-    expect(staged(archive).endsWith("archive.zip")).toBe(true);
-    expect(
-      fs.readFileSync(path.join(staged(directory), "index.txt"), "utf8"),
-    ).toBe("built");
+  describe("ARCHIVE and DIRECTORY assets of one source", () => {
+    test.each([
+      [[AssetType.ARCHIVE, AssetType.DIRECTORY]],
+      [[AssetType.DIRECTORY, AssetType.ARCHIVE]],
+    ])("each get their own shape, declared in order %j", (types) => {
+      const app = newApp();
+      const stack = new TerraformStack(app, "s");
+      const [first, second] = types.map(
+        (type, i) =>
+          new TerraformAsset(stack, `asset${i}`, {
+            path: srcDir,
+            type,
+            bundler: keyed(),
+          }),
+      );
+      expect(second.assetHash).toBe(first.assetHash);
+      app.synth();
+
+      for (const [asset, type] of [
+        [first, types[0]],
+        [second, types[1]],
+      ] as const) {
+        if (type === AssetType.ARCHIVE) {
+          expect(staged(asset).endsWith("archive.zip")).toBe(true);
+          expect(bytes(asset).subarray(0, 2).toString()).toBe("PK");
+        } else {
+          expect(read(asset)).toBe("built");
+        }
+      }
+    });
   });
 
   describe("OUTPUT hashing", () => {
@@ -207,57 +390,40 @@ describe("identical TerraformAssets in one synth", () => {
 
       expect(bundlers.map((b) => b.runs)).toEqual([1, 1]);
       expect(assets[1].assetHash).toBe(assets[0].assetHash);
-      expect(bytes(assets[1]).equals(bytes(assets[0]))).toBe(true);
+      expectAllIdentical(assets);
       expect(fs.readdirSync(scratchRoot)).toEqual([]);
     });
 
-    test("different outputs are never confused", () => {
-      const app = newApp();
-      const stack = new TerraformStack(app, "s");
-      const bundlers = [
-        countingBundler(undefined, "one"),
-        countingBundler(undefined, "two"),
-      ];
-      const assets = addAssets(stack, 2, (i) => ({
-        type: AssetType.DIRECTORY,
-        bundler: bundlers[i],
-        assetHashType: AssetHashType.OUTPUT,
-      }));
-      app.synth();
-
-      expect(assets[1].assetHash).not.toBe(assets[0].assetHash);
-      expect(
-        fs.readFileSync(path.join(staged(assets[0]), "index.txt"), "utf8"),
-      ).toBe("one");
-      expect(
-        fs.readFileSync(path.join(staged(assets[1]), "index.txt"), "utf8"),
-      ).toBe("two");
-    });
-  });
-
-  describe("with canonicalAssetHashes off", () => {
-    test("keyed SOURCE assets still build once and stage identical bytes", () => {
-      const app = newApp(false);
-      const stack = new TerraformStack(app, "s");
-      const bundlers = Array.from({ length: 3 }, () => countingBundler("k"));
-      const assets = addAssets(stack, 3, (i) => ({ bundler: bundlers[i] }));
-      app.synth();
-
-      expect(bundlers.reduce((n, b) => n + b.runs, 0)).toBe(1);
-      for (const asset of assets) {
-        expect(bytes(asset).equals(bytes(assets[0]))).toBe(true);
-      }
-    });
-
-    test.each([AssetType.ARCHIVE, AssetType.DIRECTORY])(
-      "OUTPUT assets with different outputs are never confused (%s)",
-      (type) => {
-        const app = newApp(false);
+    // The legacy hash covers file contents only, so outputs that differ just
+    // in file names hash alike and must still each stage their own names.
+    const variants = [
+      ["different file names", ["same", "same"], ["one.txt", "two.txt"]],
+      ["different contents", ["one", "two"], ["index.txt", "index.txt"]],
+    ] as const;
+    test.each(
+      [true, false].flatMap((canonical) =>
+        [AssetType.ARCHIVE, AssetType.DIRECTORY].flatMap((type) =>
+          variants.map(
+            ([label, contents, names]) =>
+              [
+                canonical,
+                AssetType[type],
+                label,
+                type,
+                contents,
+                names,
+              ] as const,
+          ),
+        ),
+      ),
+    )(
+      "canonical=%s %s OUTPUT assets with %s keep their own output",
+      (canonical, _t, label, type, contents, names) => {
+        const app = newApp(canonical);
         const stack = new TerraformStack(app, "s");
-        const bundlers = [
-          countingBundler(undefined, "one"),
-          countingBundler(undefined, "two"),
-        ];
+        const bundlers = [0, 1].map((i) =>
+          countingBundler({ content: contents[i], entryName: names[i] }),
+        );
         const assets = addAssets(stack, 2, (i) => ({
           type,
           bundler: bundlers[i],
@@ -265,76 +431,185 @@ describe("identical TerraformAssets in one synth", () => {
         }));
         app.synth();
 
-        const content = (a: TerraformAsset) =>
-          type === AssetType.DIRECTORY
-            ? fs.readFileSync(path.join(staged(a), "index.txt"), "utf8")
-            : bytes(a).toString("latin1");
-        expect(content(assets[0])).not.toBe(content(assets[1]));
-        if (type === AssetType.DIRECTORY) {
-          expect(content(assets[0])).toBe("one");
-          expect(content(assets[1])).toBe("two");
+        expect(bundlers.map((b) => b.runs)).toEqual([1, 1]);
+        const legacyNameOnly = !canonical && label === "different file names";
+        expect(assets[0].assetHash === assets[1].assetHash).toBe(
+          legacyNameOnly,
+        );
+        for (const [i, asset] of assets.entries()) {
+          if (type === AssetType.DIRECTORY) {
+            expect(listing(asset)).toEqual([names[i]]);
+            expect(read(asset, names[i])).toBe(contents[i]);
+          } else {
+            // Zip entry names are stored uncompressed.
+            expect(bytes(asset).includes(names[i])).toBe(true);
+            expect(bytes(asset).includes(names[1 - i])).toBe(
+              names[0] === names[1],
+            );
+          }
         }
       },
     );
+  });
 
-    test("OUTPUT assets with identical output each stage the same bytes", () => {
-      const app = newApp(false);
-      const stack = new TerraformStack(app, "s");
-      const bundlers = [countingBundler(), countingBundler()];
-      const assets = addAssets(stack, 2, (i) => ({
-        bundler: bundlers[i],
-        assetHashType: AssetHashType.OUTPUT,
+  describe("across synths", () => {
+    const hashFolderOf = (asset: TerraformAsset) => path.dirname(staged(asset));
+    const synthFirst = (
+      bundler: ReturnType<typeof countingBundler>,
+      type = AssetType.ARCHIVE,
+    ) => {
+      const app = newApp();
+      addAssets(new TerraformStack(app, "s"), 1, () => ({ bundler, type }));
+      app.synth();
+    };
+
+    test("a new keyed asset copies an artifact an earlier synth staged, with its packaging file", () => {
+      const first = keyed();
+      synthFirst(first);
+      expect(first.runs).toBe(1);
+
+      const second = [keyed(), keyed()];
+      const app = newApp();
+      const assets = addAssets(new TerraformStack(app, "s"), 2, (i) => ({
+        bundler: second[i],
       }));
       app.synth();
 
-      expect(bundlers.map((b) => b.runs)).toEqual([1, 1]);
-      expect(bytes(assets[1]).equals(bytes(assets[0]))).toBe(true);
+      // asset0 reuses its own folder; only asset1 goes through the registry.
+      expect(second.map((b) => b.runs)).toEqual([0, 0]);
+      expectAllIdentical(assets);
+      expect(fs.existsSync(`${hashFolderOf(assets[1])}.json`)).toBe(true);
+    });
+
+    test("an asset reusing its own stale folder stays its own: a new matching asset rebuilds", () => {
+      const bundler = countingBundler({ content: "v1" });
+      synthFirst(bundler, AssetType.DIRECTORY);
+      bundler.content = "v2";
+      bundler.runs = 0;
+
+      const app = newApp();
+      const [reused, fresh] = addAssets(
+        new TerraformStack(app, "s"),
+        2,
+        () => ({ bundler, type: AssetType.DIRECTORY }),
+      );
+      app.synth();
+
+      // A keyless bundler's output cannot be trusted across synths, so the
+      // first asset keeps v1 (documented reuse) and is not offered to others.
+      expect(read(reused)).toBe("v1");
+      expect(read(fresh)).toBe("v2");
+      expect(bundler.runs).toBe(1);
     });
   });
 
-  test("a later synth copies from an artifact an earlier synth staged", () => {
-    const first = countingBundler("k");
-    const firstApp = newApp();
-    addAssets(new TerraformStack(firstApp, "s"), 1, () => ({ bundler: first }));
-    firstApp.synth();
-    expect(first.runs).toBe(1);
+  describe("stacks and failures", () => {
+    test("a stack skipped by cdktn:bundlingStacks neither builds nor donates", () => {
+      const app = Testing.app({
+        outdir,
+        context: { "cdktn:bundlingStacks": ["selected"] },
+      });
+      const skippedBundler = keyed();
+      const selectedBundler = keyed();
+      const [skipped] = addAssets(
+        new TerraformStack(app, "skipped"),
+        1,
+        () => ({
+          bundler: skippedBundler,
+        }),
+      );
+      const [selected] = addAssets(
+        new TerraformStack(app, "selected"),
+        1,
+        () => ({ bundler: selectedBundler }),
+      );
+      app.synth();
 
-    const second = [countingBundler("k"), countingBundler("k")];
-    const app = newApp();
-    const assets = addAssets(new TerraformStack(app, "s"), 2, (i) => ({
-      bundler: second[i],
-    }));
-    app.synth();
+      expect(skippedBundler.runs).toBe(0);
+      expect(fs.existsSync(staged(skipped))).toBe(false);
+      expect(selectedBundler.runs).toBe(1);
+      expect(fs.existsSync(staged(selected))).toBe(true);
+    });
 
-    expect(second.map((b) => b.runs)).toEqual([0, 0]);
-    expect(bytes(assets[1]).equals(bytes(assets[0]))).toBe(true);
+    test("a failed build is not offered to later assets or synths", () => {
+      const failing = countingBundler({
+        bundlerKey: "k",
+        failOnFirstRun: true,
+      });
+      const app = newApp();
+      addAssets(new TerraformStack(app, "s"), 2, () => ({ bundler: failing }));
+      expect(() => app.synth()).toThrow("bundler boom");
+
+      const retry = keyed();
+      const retryApp = newApp();
+      const assets = addAssets(new TerraformStack(retryApp, "s"), 2, (i) => ({
+        bundler: i === 0 ? retry : keyed(),
+      }));
+      retryApp.synth();
+
+      expect(retry.runs).toBe(1);
+      expectAllIdentical(assets);
+    });
+
+    test("synthesizing one App twice fails with the already-staged error", () => {
+      const app = newApp();
+      addAssets(new TerraformStack(app, "s"), 3, () => ({}));
+      app.synth();
+
+      expect(() => app.synth()).toThrow(/was already staged/);
+    });
+
+    (process.platform === "win32" ? test.skip : test)(
+      "a copied directory keeps a symlink",
+      () => {
+        fs.symlinkSync("a.txt", path.join(srcDir, "link"));
+        const app = newApp();
+        const assets = addAssets(new TerraformStack(app, "s"), 2, () => ({
+          type: AssetType.DIRECTORY,
+        }));
+        app.synth();
+
+        for (const asset of assets) {
+          const link = path.join(staged(asset), "link");
+          expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+          expect(fs.readlinkSync(link)).toBe("a.txt");
+        }
+      },
+    );
   });
 
+  describe("archives are deterministic", () => {
+    test("independent builds of one source produce identical zip bytes", () => {
+      const zips = [0, 1].map(() => {
+        const dir = tempDir();
+        const app = Testing.app({ outdir: dir });
+        const [asset] = addAssets(new TerraformStack(app, "s"), 1, () => ({}));
+        app.synth();
+        const out = fs.readFileSync(path.join(dir, "stacks", "s", asset.path));
+        fs.rmSync(dir, { recursive: true, force: true });
+        return out;
+      });
+      expect(zips[1].equals(zips[0])).toBe(true);
+    });
+  });
+
+  // Correctness guards for the copy path. That the dist is packed once is not
+  // observable without coupling to internals.
   describe("prebuilt output staged without a bundler", () => {
     test.each([
       ["SOURCE hash", {}],
       ["CUSTOM hash from a task runner", { assetHash: "task-runner-hash" }],
-    ])("assets on one dist directory all stage it (%s)", (_, extra) => {
-      const app = newApp();
-      const stack = new TerraformStack(app, "s");
-      const assets = addAssets(stack, 4, () => extra);
-      app.synth();
+    ])(
+      "several assets on one dist directory all stage it intact (%s)",
+      (_, extra) => {
+        const app = newApp();
+        const stack = new TerraformStack(app, "s");
+        const assets = addAssets(stack, 4, () => extra);
+        app.synth();
 
-      expect(new Set(assets.map((a) => a.assetHash)).size).toBe(1);
-      for (const asset of assets) {
-        expect(bytes(asset).equals(bytes(assets[0]))).toBe(true);
-      }
-    });
-  });
-
-  test("an IAssetBundler instance is not modified by sharing", () => {
-    const app = newApp();
-    const stack = new TerraformStack(app, "s");
-    const bundler: IAssetBundler = countingBundler();
-    const before = Object.keys(bundler);
-    addAssets(stack, 2, () => ({ bundler }));
-    app.synth();
-
-    expect(Object.keys(bundler)).toEqual(before);
+        expect(new Set(assets.map((a) => a.assetHash)).size).toBe(1);
+        expectAllIdentical(assets);
+      },
+    );
   });
 });
