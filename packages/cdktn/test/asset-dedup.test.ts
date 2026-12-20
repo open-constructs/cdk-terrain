@@ -49,10 +49,10 @@ describe("identical TerraformAssets in one synth", () => {
     fs.rmSync(outdir, { recursive: true, force: true });
   });
 
-  const newApp = () =>
+  const newApp = (canonical = true) =>
     Testing.app({
       outdir,
-      context: { [CANONICAL_ASSET_HASHES]: "true" },
+      context: { [CANONICAL_ASSET_HASHES]: canonical ? "true" : "false" },
     });
 
   const addAssets = (
@@ -232,6 +232,63 @@ describe("identical TerraformAssets in one synth", () => {
       expect(
         fs.readFileSync(path.join(staged(assets[1]), "index.txt"), "utf8"),
       ).toBe("two");
+    });
+  });
+
+  describe("with canonicalAssetHashes off", () => {
+    test("keyed SOURCE assets still build once and stage identical bytes", () => {
+      const app = newApp(false);
+      const stack = new TerraformStack(app, "s");
+      const bundlers = Array.from({ length: 3 }, () => countingBundler("k"));
+      const assets = addAssets(stack, 3, (i) => ({ bundler: bundlers[i] }));
+      app.synth();
+
+      expect(bundlers.reduce((n, b) => n + b.runs, 0)).toBe(1);
+      for (const asset of assets) {
+        expect(bytes(asset).equals(bytes(assets[0]))).toBe(true);
+      }
+    });
+
+    test.each([AssetType.ARCHIVE, AssetType.DIRECTORY])(
+      "OUTPUT assets with different outputs are never confused (%s)",
+      (type) => {
+        const app = newApp(false);
+        const stack = new TerraformStack(app, "s");
+        const bundlers = [
+          countingBundler(undefined, "one"),
+          countingBundler(undefined, "two"),
+        ];
+        const assets = addAssets(stack, 2, (i) => ({
+          type,
+          bundler: bundlers[i],
+          assetHashType: AssetHashType.OUTPUT,
+        }));
+        app.synth();
+
+        const content = (a: TerraformAsset) =>
+          type === AssetType.DIRECTORY
+            ? fs.readFileSync(path.join(staged(a), "index.txt"), "utf8")
+            : bytes(a).toString("latin1");
+        expect(content(assets[0])).not.toBe(content(assets[1]));
+        if (type === AssetType.DIRECTORY) {
+          expect(content(assets[0])).toBe("one");
+          expect(content(assets[1])).toBe("two");
+        }
+      },
+    );
+
+    test("OUTPUT assets with identical output each stage the same bytes", () => {
+      const app = newApp(false);
+      const stack = new TerraformStack(app, "s");
+      const bundlers = [countingBundler(), countingBundler()];
+      const assets = addAssets(stack, 2, (i) => ({
+        bundler: bundlers[i],
+        assetHashType: AssetHashType.OUTPUT,
+      }));
+      app.synth();
+
+      expect(bundlers.map((b) => b.runs)).toEqual([1, 1]);
+      expect(bytes(assets[1]).equals(bytes(assets[0]))).toBe(true);
     });
   });
 
