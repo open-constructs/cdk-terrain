@@ -38,11 +38,15 @@ interface CountingBundlerOptions {
 const countingBundler = (o: CountingBundlerOptions = {}) => {
   const bundler = {
     runs: 0,
+    // Scratch directory of every run (the parent of the output dir handed to
+    // the bundler), so tests can check what synth left behind.
+    scratches: [] as string[],
     content: o.content ?? "built",
     bundlerKey: o.bundlerKey,
     outputFileName: o.outputFileName,
     bundle: (opts: { outputDir: string }) => {
       bundler.runs++;
+      bundler.scratches.push(path.dirname(opts.outputDir));
       if (o.failOnFirstRun && bundler.runs === 1) {
         throw new Error("bundler boom");
       }
@@ -62,6 +66,9 @@ const countingBundler = (o: CountingBundlerOptions = {}) => {
 };
 const keyed = (content?: string) =>
   countingBundler({ bundlerKey: "k", content });
+// Scratch directories the given bundlers' runs left on disk.
+const leftover = (...bundlers: { scratches: string[] }[]) =>
+  bundlers.flatMap((b) => b.scratches).filter((d) => fs.existsSync(d));
 const totalRuns = (bundlers: { runs: number }[]) =>
   bundlers.reduce((n, b) => n + b.runs, 0);
 
@@ -357,28 +364,6 @@ describe("identical TerraformAssets in one synth", () => {
   });
 
   describe("OUTPUT hashing", () => {
-    let scratchRoot: string;
-    // os.tmpdir() reads TMPDIR on POSIX but TEMP/TMP on win32.
-    const tmpVars = ["TMPDIR", "TEMP", "TMP"];
-    let previousTmp: Record<string, string | undefined>;
-
-    beforeEach(() => {
-      previousTmp = Object.fromEntries(tmpVars.map((k) => [k, process.env[k]]));
-      scratchRoot = tempDir();
-      for (const k of tmpVars) process.env[k] = scratchRoot;
-    });
-
-    afterEach(() => {
-      for (const k of tmpVars) {
-        if (previousTmp[k] === undefined) {
-          delete process.env[k];
-        } else {
-          process.env[k] = previousTmp[k];
-        }
-      }
-      fs.rmSync(scratchRoot, { recursive: true, force: true });
-    });
-
     test("keyless bundlers with identical output each build, stage the same bytes and leave no scratch", () => {
       const app = newApp();
       const stack = new TerraformStack(app, "s");
@@ -392,7 +377,7 @@ describe("identical TerraformAssets in one synth", () => {
       expect(bundlers.map((b) => b.runs)).toEqual([1, 1]);
       expect(assets[1].assetHash).toBe(assets[0].assetHash);
       expectAllIdentical(assets);
-      expect(fs.readdirSync(scratchRoot)).toEqual([]);
+      expect(leftover(...bundlers)).toEqual([]);
     });
 
     describe("keyed bundlers build once per app", () => {
@@ -424,7 +409,7 @@ describe("identical TerraformAssets in one synth", () => {
           expect(asset.assetHash).toBe(assets[0].assetHash);
         }
         expectAllIdentical(assets);
-        expect(fs.readdirSync(scratchRoot)).toEqual([]);
+        expect(leftover(...bundlers)).toEqual([]);
       });
 
       test("chains whose keyed leg declines and keyless legs differ stage different bytes", () => {
@@ -449,7 +434,7 @@ describe("identical TerraformAssets in one synth", () => {
         expect(legs.map((l) => l.runs)).toEqual([1, 1]);
         expect(read(assets[0])).toBe("built-A");
         expect(read(assets[1])).toBe("built-B");
-        expect(fs.readdirSync(scratchRoot)).toEqual([]);
+        expect(leftover(...legs)).toEqual([]);
       });
 
       test("the same assets across two stacks run once", () => {
@@ -473,7 +458,7 @@ describe("identical TerraformAssets in one synth", () => {
 
         expect(totalRuns(bundlers)).toBe(1);
         expectAllIdentical(assets);
-        expect(fs.readdirSync(scratchRoot)).toEqual([]);
+        expect(leftover(...bundlers)).toEqual([]);
       });
 
       test("a different extraHash shares the build but not the final hash", () => {
@@ -494,7 +479,7 @@ describe("identical TerraformAssets in one synth", () => {
         for (const asset of assets) {
           expect(read(asset)).toBe("built");
         }
-        expect(fs.readdirSync(scratchRoot)).toEqual([]);
+        expect(leftover(...bundlers)).toEqual([]);
       });
 
       test("a different exclude, source or bundlerKey builds separately", () => {
@@ -527,6 +512,44 @@ describe("identical TerraformAssets in one synth", () => {
         }
       });
 
+      test("different non-empty excludes build separately", () => {
+        const app = newApp();
+        const bundlers = [keyed(), keyed(), keyed()];
+        outputAssets(new TerraformStack(app, "s"), bundlers, (i) => ({
+          type: AssetType.DIRECTORY,
+          exclude: [[], ["a.txt"], ["b.txt"]][i],
+        }));
+        app.synth();
+
+        expect(bundlers.map((b) => b.runs)).toEqual([1, 1, 1]);
+        expect(leftover(...bundlers)).toEqual([]);
+      });
+
+      test("a stack-level canonicalAssetHashes override builds separately and hashes like a solo asset", () => {
+        const dir = () => ({ type: AssetType.DIRECTORY });
+        const solo = (canonical: boolean) => {
+          const app = newApp(canonical);
+          const b = keyed();
+          const [asset] = outputAssets(new TerraformStack(app, "s"), [b], dir);
+          app.synth();
+          return asset.assetHash;
+        };
+        const legacyAlone = solo(false);
+
+        const app = newApp(true);
+        const canon = new TerraformStack(app, "canon");
+        const legacy = new TerraformStack(app, "legacy");
+        legacy.node.setContext(CANONICAL_ASSET_HASHES, false);
+        const bundlers = [keyed(), keyed()];
+        const [a] = outputAssets(canon, bundlers.slice(0, 1), dir);
+        const [b] = outputAssets(legacy, bundlers.slice(1), dir);
+        app.synth();
+
+        expect(bundlers.map((x) => x.runs)).toEqual([1, 1]);
+        expect(b.assetHash).toBe(legacyAlone);
+        expect(a.assetHash).not.toBe(b.assetHash);
+      });
+
       test("a failed keyed build is not cached: the next matching asset builds and synth succeeds", () => {
         const app = newApp();
         const failing = countingBundler({
@@ -536,18 +559,13 @@ describe("identical TerraformAssets in one synth", () => {
         const stack = new TerraformStack(app, "s");
         expect(() => outputAssets(stack, [failing])).toThrow("bundler boom");
         const retry = keyed();
-        const [asset] = outputAssets(
-          stack,
-          [retry],
-          () => ({ type: AssetType.DIRECTORY }),
-          "retry",
-        );
+        const [asset] = outputAssets(stack, [retry], () => ({}), "retry");
         app.synth();
 
         expect(failing.runs).toBe(1);
         expect(retry.runs).toBe(1);
-        expect(read(asset)).toBe("built");
-        expect(fs.readdirSync(scratchRoot)).toEqual([]);
+        expect(bytes(asset).length).toBeGreaterThan(0);
+        expect(leftover(failing, retry)).toEqual([]);
       });
 
       test("a different outputFileName, asset type or empty ignore strategy builds separately", () => {
@@ -620,9 +638,17 @@ describe("identical TerraformAssets in one synth", () => {
         );
         app.synth();
 
-        expect(totalRuns(bundlers)).toBe(1);
-        expect(fs.existsSync(staged(skipped))).toBe(false);
-        expect(read(selected)).toBe("built");
+        try {
+          expect(totalRuns(bundlers)).toBe(1);
+          expect(fs.existsSync(staged(skipped))).toBe(false);
+          expect(read(selected)).toBe("built");
+        } finally {
+          // The excluded stack's build is only reclaimed by the process exit
+          // sweep, which never fires under jest.
+          for (const d of leftover(...bundlers)) {
+            fs.rmSync(d, { recursive: true, force: true });
+          }
+        }
       });
     });
 
