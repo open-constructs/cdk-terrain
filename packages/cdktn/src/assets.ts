@@ -404,9 +404,10 @@ export interface IAssetBundler {
    *
    * Within one synth, assets with the same source, hash, packaging,
    * `bundlerKey` and exclude/ignore settings share one build: the first runs
-   * the bundler and the rest copy its staged artifact. A bundler without a key
-   * is shared only by assets that use the same bundler object. An
-   * `ignoreStrategy` without a `cacheKey` opts out of sharing.
+   * the bundler and the rest copy its staged artifact. Under `OUTPUT` hashing
+   * every asset still builds, and only the packing is shared. A bundler
+   * without a key is shared only by assets that use the same bundler object.
+   * An `ignoreStrategy` without a `cacheKey` opts out of sharing.
    *
    * Mirrors {@link IIgnoreStrategy.cacheKey}: omit it when the build cannot be
    * summarized as a string, and fall back to `extraHash`.

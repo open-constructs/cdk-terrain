@@ -5,7 +5,7 @@ import * as fs from "fs";
  * Staged artifacts of this synth, by match key (see `AssetStaging._matchKey`),
  * per construct-tree root. A later asset with the same key copies the artifact
  * instead of building or packing it again. Scoped to the root for the same
- * reason as {@link hashCachesByRoot}.
+ * reason as the hash cache in `asset-staging.ts`.
  */
 const stagedArtifactsByRoot = new WeakMap<IConstruct, Map<string, string>>();
 

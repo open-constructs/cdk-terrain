@@ -286,6 +286,7 @@ export class AssetStaging extends Construct implements IAsset {
   private readonly hashCache: Map<string, string>;
   private readonly bundler?: IAssetBundler;
   private readonly assetHashType?: AssetHashType;
+  private readonly customAssetHash: boolean;
 
   /**
    * Whether the `canonicalAssetHashes` feature flag is enabled. Besides
@@ -307,7 +308,8 @@ export class AssetStaging extends Construct implements IAsset {
   };
 
   /**
-   * Set once `stage()` has run, so a second call cannot rebuild. An eager
+   * Set once `stage()` has run, or once the eager build is discarded in favor
+   * of a copy, so a second call cannot rebuild. An eager
    * `OUTPUT` build is captured at construction and consumed by the first
    * `stage()`; without this guard a second call would fall through to the
    * deferred build path and stage bytes that no longer match the hash.
@@ -328,6 +330,7 @@ export class AssetStaging extends Construct implements IAsset {
     this.hashCache = hashCacheFor(this.node.root);
     this.bundler = props.bundler;
     this.assetHashType = props.assetHashType;
+    this.customAssetHash = props.assetHash !== undefined;
     this.canonicalAssetHashes = !!this.node.tryGetContext(
       CANONICAL_ASSET_HASHES,
     );
@@ -413,8 +416,10 @@ export class AssetStaging extends Construct implements IAsset {
    *
    * Everything that can change the staged bytes is part of it: the hash, the
    * packaging, the source path, the ignore settings, the hash scheme and the
-   * bundler. An `OUTPUT`-hashed bundler build leaves the bundler out, because
-   * the hash is of the built bytes. Symlink handling is not part of the key:
+   * bundler. An `OUTPUT`-hashed bundler build leaves the bundler out under
+   * canonical hashing, because that hash covers the built entries' names,
+   * modes and bytes; the legacy hash covers file contents only, so there the
+   * bundler stays in the key. Symlink handling is not part of the key:
    * core never follows links, and both assets read one filesystem in one synth.
    *
    * @param packagingId - names the packaging, and the file name for a
@@ -428,7 +433,10 @@ export class AssetStaging extends Construct implements IAsset {
     }
     let bundler: string | null = "none";
     if (this.bundler) {
-      if (this.assetHashType === AssetHashType.OUTPUT) {
+      if (
+        this.assetHashType === AssetHashType.OUTPUT &&
+        this.canonicalAssetHashes
+      ) {
         bundler = null;
       } else if (this.bundler.bundlerKey) {
         bundler = `key:${this.bundler.bundlerKey}`;
@@ -444,6 +452,18 @@ export class AssetStaging extends Construct implements IAsset {
       canonical: this.canonicalAssetHashes,
       bundler,
     });
+  }
+
+  /**
+   * Whether an artifact this asset reuses from an earlier synth can be shared
+   * with other assets. Only a computed hash with a `bundlerKey` covers every
+   * build input; a keyless bundler or a caller-supplied `assetHash` can match
+   * a stale artifact, which must stay confined to the asset's own folder.
+   *
+   * @internal
+   */
+  public get _sharesReusedArtifact(): boolean {
+    return !this.customAssetHash && !!this.bundler?.bundlerKey;
   }
 
   /**

@@ -346,7 +346,7 @@ export class TerraformAsset extends Construct implements IAsset {
       fs.existsSync(packagingFile) &&
       fs.readFileSync(packagingFile, "utf8") === stagedPackaging
     ) {
-      if (matchKey) {
+      if (matchKey && this.staging._sharesReusedArtifact) {
         registerStagedArtifact(root, matchKey, targetPath);
       }
       return;
@@ -354,7 +354,8 @@ export class TerraformAsset extends Construct implements IAsset {
     fs.rmSync(packagingFile, { force: true });
 
     // An artifact an identical asset staged earlier this synth is copied
-    // rather than built or packed again. An asset never copies from its own
+    // rather than built or packed again (an `OUTPUT`-hashed build has already
+    // run, in the constructor). An asset never copies from its own
     // path: a repeated synth of one app finds it registered, and it is about
     // to be replaced.
     const registered = matchKey
