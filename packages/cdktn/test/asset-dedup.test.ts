@@ -174,19 +174,23 @@ describe("identical TerraformAssets in one synth", () => {
 
   describe("OUTPUT hashing", () => {
     let scratchRoot: string;
-    let previousTmp: string | undefined;
+    // os.tmpdir() reads TMPDIR on POSIX but TEMP/TMP on win32.
+    const tmpVars = ["TMPDIR", "TEMP", "TMP"];
+    let previousTmp: Record<string, string | undefined>;
 
     beforeEach(() => {
-      previousTmp = process.env.TMPDIR;
+      previousTmp = Object.fromEntries(tmpVars.map((k) => [k, process.env[k]]));
       scratchRoot = tempDir();
-      process.env.TMPDIR = scratchRoot;
+      for (const k of tmpVars) process.env[k] = scratchRoot;
     });
 
     afterEach(() => {
-      if (previousTmp === undefined) {
-        delete process.env.TMPDIR;
-      } else {
-        process.env.TMPDIR = previousTmp;
+      for (const k of tmpVars) {
+        if (previousTmp[k] === undefined) {
+          delete process.env[k];
+        } else {
+          process.env[k] = previousTmp[k];
+        }
       }
       fs.rmSync(scratchRoot, { recursive: true, force: true });
     });

@@ -108,9 +108,10 @@ export interface TerraformAssetConfig {
    * already staged for the same hash and `type`. See `extraHash` for inputs
    * the hash cannot see; deleting the output directory also forces a rebuild.
    *
-   * Within one synth, assets with the same source, hash, packaging and
-   * `bundlerKey` (or the same bundler object, when it has no key) build once;
-   * the others copy the staged result. Under `OUTPUT` hashing every asset still
+   * Within one synth, assets with the same source, hash, packaging,
+   * `bundlerKey` (or the same bundler object, when it has no key) and
+   * exclude/ignore settings build once; the others copy the staged result. An
+   * `ignoreStrategy` without a `cacheKey` opts out of sharing. Under `OUTPUT` hashing every asset still
    * builds, but identical outputs are packed once.
    *
    * @default - the source is staged verbatim, with no build step
