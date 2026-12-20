@@ -11,6 +11,7 @@ import * as path from "path";
 import {
   AssetHashType,
   AssetType,
+  BundlerKey,
   BundleResult,
   ChainBundler,
   IIgnoreStrategy,
@@ -381,6 +382,7 @@ describe("identical TerraformAssets in one synth", () => {
     });
 
     describe("keyed bundlers build once per app", () => {
+      const dirType = () => ({ type: AssetType.DIRECTORY });
       const outputAssets = (
         stack: TerraformStack,
         bundlers: { runs: number }[],
@@ -412,7 +414,7 @@ describe("identical TerraformAssets in one synth", () => {
         expect(leftover(...bundlers)).toEqual([]);
       });
 
-      test("chains whose keyed leg declines and keyless legs differ stage different bytes", () => {
+      test("chains with a keyless leg keep their v0.25 bundlerKey but are never shared by it", () => {
         const app = newApp();
         const declined = {
           bundlerKey: "docker::abc",
@@ -430,7 +432,8 @@ describe("identical TerraformAssets in one synth", () => {
         );
         app.synth();
 
-        expect(bundlers[0].bundlerKey).toBeUndefined();
+        const v025Key = BundlerKey.of("chain", "docker::abc", "").toString();
+        expect(bundlers.map((b) => b.bundlerKey)).toEqual([v025Key, v025Key]);
         expect(legs.map((l) => l.runs)).toEqual([1, 1]);
         expect(read(assets[0])).toBe("built-A");
         expect(read(assets[1])).toBe("built-B");
@@ -461,67 +464,216 @@ describe("identical TerraformAssets in one synth", () => {
         expect(leftover(...bundlers)).toEqual([]);
       });
 
-      test("a different extraHash shares the build but not the final hash", () => {
-        const app = newApp();
-        const bundlers = [keyed(), keyed()];
-        const assets = outputAssets(
-          new TerraformStack(app, "s"),
-          bundlers,
-          (i) => ({
-            type: AssetType.DIRECTORY,
-            extraHash: `e${i}`,
-          }),
-        );
-        app.synth();
+      type Row = [
+        string,
+        // Per asset: bundler options and asset config.
+        [
+          CountingBundlerOptions,
+          (ctx: { otherSrc: string }) => Partial<TerraformAssetConfig>,
+        ][],
+        // Bundler runs per asset.
+        number[],
+      ];
+      const noCacheKey = { ignores: () => false } as any as IIgnoreStrategy;
+      const emptyExclude = {
+        cacheKey: "exclude:[]",
+        ignores: () => false,
+      } as any as IIgnoreStrategy;
+      const rows: Row[] = [
+        [
+          "a different source builds separately",
+          [
+            [{ bundlerKey: "k" }, dirType],
+            [
+              { bundlerKey: "k" },
+              ({ otherSrc }) => ({ ...dirType(), path: otherSrc }),
+            ],
+          ],
+          [1, 1],
+        ],
+        [
+          "a different bundlerKey builds separately",
+          [
+            [{ bundlerKey: "k" }, dirType],
+            [{ bundlerKey: "other" }, dirType],
+          ],
+          [1, 1],
+        ],
+        [
+          "empty vs non-empty exclude builds separately",
+          [
+            [{ bundlerKey: "k" }, dirType],
+            [{ bundlerKey: "k" }, () => ({ ...dirType(), exclude: ["a.txt"] })],
+          ],
+          [1, 1],
+        ],
+        [
+          "two different non-empty excludes build separately",
+          [
+            [{ bundlerKey: "k" }, () => ({ ...dirType(), exclude: ["a.txt"] })],
+            [{ bundlerKey: "k" }, () => ({ ...dirType(), exclude: ["b.txt"] })],
+          ],
+          [1, 1],
+        ],
+        [
+          "the same non-empty exclude shares the build",
+          [
+            [{ bundlerKey: "k" }, () => ({ ...dirType(), exclude: ["a.txt"] })],
+            [{ bundlerKey: "k" }, () => ({ ...dirType(), exclude: ["a.txt"] })],
+          ],
+          [1, 0],
+        ],
+        [
+          "same-name FILE outputs DO share, a different file name does not",
+          [
+            [
+              { bundlerKey: "f", outputFileName: "a.zip" },
+              () => ({ type: AssetType.FILE }),
+            ],
+            [
+              { bundlerKey: "f", outputFileName: "a.zip" },
+              () => ({ type: AssetType.FILE }),
+            ],
+            [
+              { bundlerKey: "f", outputFileName: "b.zip" },
+              () => ({ type: AssetType.FILE }),
+            ],
+          ],
+          [1, 0, 1],
+        ],
+        [
+          "a different asset type builds separately",
+          [
+            [{ bundlerKey: "k" }, () => ({ type: AssetType.ARCHIVE })],
+            [{ bundlerKey: "k" }, dirType],
+          ],
+          [1, 1],
+        ],
+        [
+          "a file-producing and a directory-producing bundler under one key build separately",
+          [
+            [
+              { bundlerKey: "k", outputFileName: "a.zip" },
+              () => ({ type: AssetType.FILE }),
+            ],
+            [{ bundlerKey: "k" }, dirType],
+          ],
+          [1, 1],
+        ],
+        [
+          "a different extraHash builds separately",
+          [
+            [{ bundlerKey: "k" }, () => ({ ...dirType(), extraHash: "e0" })],
+            [{ bundlerKey: "k" }, () => ({ ...dirType(), extraHash: "e1" })],
+          ],
+          [1, 1],
+        ],
+        [
+          "the same extraHash shares the build",
+          [
+            [{ bundlerKey: "k" }, () => ({ ...dirType(), extraHash: "e" })],
+            [{ bundlerKey: "k" }, () => ({ ...dirType(), extraHash: "e" })],
+          ],
+          [1, 0],
+        ],
+        [
+          "an ignore strategy with a different cacheKey builds separately",
+          [
+            [{ bundlerKey: "k" }, dirType],
+            [
+              { bundlerKey: "k" },
+              () => ({ ...dirType(), ignoreStrategy: emptyExclude }),
+            ],
+          ],
+          [1, 1],
+        ],
+        [
+          "an ignore strategy without a cacheKey never shares",
+          [
+            [
+              { bundlerKey: "k" },
+              () => ({ ...dirType(), ignoreStrategy: noCacheKey }),
+            ],
+            [
+              { bundlerKey: "k" },
+              () => ({ ...dirType(), ignoreStrategy: noCacheKey }),
+            ],
+          ],
+          [1, 1],
+        ],
+      ];
 
-        expect(totalRuns(bundlers)).toBe(1);
-        expect(assets[1].assetHash).not.toBe(assets[0].assetHash);
-        for (const asset of assets) {
-          expect(read(asset)).toBe("built");
-        }
-        expect(leftover(...bundlers)).toEqual([]);
-      });
-
-      test("a different exclude, source or bundlerKey builds separately", () => {
+      test.each(rows)("%s", (_name, assetSpecs, expectedRuns) => {
         const otherSrc = tempDir();
         fs.writeFileSync(path.join(otherSrc, "b.txt"), "other");
         try {
           const app = newApp();
-          const bundlers = [
-            keyed(),
-            keyed(),
-            keyed(),
-            countingBundler({ bundlerKey: "other" }),
-          ];
-          const assets = outputAssets(
-            new TerraformStack(app, "s"),
-            bundlers,
-            (i) => ({
-              type: AssetType.DIRECTORY,
-              ...[{}, { exclude: ["a.txt"] }, { path: otherSrc }, {}][i],
-            }),
+          const bundlers = assetSpecs.map(([o]) => countingBundler(o));
+          outputAssets(new TerraformStack(app, "s"), bundlers, (i) =>
+            assetSpecs[i][1]({ otherSrc }),
           );
           app.synth();
 
-          expect(bundlers.map((b) => b.runs)).toEqual([1, 1, 1, 1]);
-          for (const asset of assets) {
-            expect(read(asset)).toBe("built");
-          }
+          expect(bundlers.map((b) => b.runs)).toEqual(expectedRuns);
+          expect(leftover(...bundlers)).toEqual([]);
         } finally {
           fs.rmSync(otherSrc, { recursive: true, force: true });
         }
       });
 
-      test("different non-empty excludes build separately", () => {
+      test("different extraHash gives different final hashes and each asset stages its own build", () => {
         const app = newApp();
-        const bundlers = [keyed(), keyed(), keyed()];
-        outputAssets(new TerraformStack(app, "s"), bundlers, (i) => ({
-          type: AssetType.DIRECTORY,
-          exclude: [[], ["a.txt"], ["b.txt"]][i],
-        }));
+        const bundlers = [keyed("one"), keyed("two")];
+        const assets = outputAssets(
+          new TerraformStack(app, "s"),
+          bundlers,
+          (i) => ({ ...dirType(), extraHash: `e${i}` }),
+        );
         app.synth();
 
-        expect(bundlers.map((b) => b.runs)).toEqual([1, 1, 1]);
+        expect(assets[1].assetHash).not.toBe(assets[0].assetHash);
+        expect(read(assets[0])).toBe("one");
+        expect(read(assets[1])).toBe("two");
+      });
+
+      test("separate Apps with the same key each build", () => {
+        const bundlers = [keyed(), keyed()];
+        for (const bundler of bundlers) {
+          const app = newApp();
+          outputAssets(new TerraformStack(app, "s"), [bundler]);
+          app.synth();
+          fs.rmSync(path.join(outdir, "stacks"), {
+            recursive: true,
+            force: true,
+          });
+        }
+
+        expect(bundlers.map((b) => b.runs)).toEqual([1, 1]);
+        expect(leftover(...bundlers)).toEqual([]);
+      });
+
+      test("a copy hit on one sharer leaves the build usable by a sharer still pending", () => {
+        const app = newApp();
+        const salted = new TerraformStack(app, "salted");
+        salted.node.setContext("cdktn:assetHashSalt", "salt");
+        const bundlers = [keyed(), keyed(), keyed()];
+        // The plain stack synthesizes first: its second asset copies the
+        // first's artifact (a copy hit) while the salted asset, with another
+        // hash, is still waiting on the same build.
+        const plain = new TerraformStack(app, "a");
+        const [first, second] = outputAssets(
+          plain,
+          bundlers.slice(0, 2),
+          dirType,
+        );
+        const [pending] = outputAssets(salted, bundlers.slice(2), dirType, "p");
+        app.synth();
+
+        expect(totalRuns(bundlers)).toBe(1);
+        expect(read(first)).toBe("built");
+        expect(read(second)).toBe("built");
+        expect(read(pending)).toBe("built");
+        expect(pending.assetHash).not.toBe(first.assetHash);
         expect(leftover(...bundlers)).toEqual([]);
       });
 
@@ -535,6 +687,7 @@ describe("identical TerraformAssets in one synth", () => {
           return asset.assetHash;
         };
         const legacyAlone = solo(false);
+        const canonicalAlone = solo(true);
 
         const app = newApp(true);
         const canon = new TerraformStack(app, "canon");
@@ -547,6 +700,7 @@ describe("identical TerraformAssets in one synth", () => {
 
         expect(bundlers.map((x) => x.runs)).toEqual([1, 1]);
         expect(b.assetHash).toBe(legacyAlone);
+        expect(a.assetHash).toBe(canonicalAlone);
         expect(a.assetHash).not.toBe(b.assetHash);
       });
 
@@ -559,45 +713,13 @@ describe("identical TerraformAssets in one synth", () => {
         const stack = new TerraformStack(app, "s");
         expect(() => outputAssets(stack, [failing])).toThrow("bundler boom");
         const retry = keyed();
-        const [asset] = outputAssets(stack, [retry], () => ({}), "retry");
+        const [asset] = outputAssets(stack, [retry], dirType, "retry");
         app.synth();
 
         expect(failing.runs).toBe(1);
         expect(retry.runs).toBe(1);
-        expect(bytes(asset).length).toBeGreaterThan(0);
+        expect(read(asset)).toBe("built");
         expect(leftover(failing, retry)).toEqual([]);
-      });
-
-      test("a different outputFileName, asset type or empty ignore strategy builds separately", () => {
-        const emptyExclude: IIgnoreStrategy = {
-          cacheKey: "exclude:[]",
-          ignores: () => false,
-        } as any;
-        const cases: [string, Partial<TerraformAssetConfig>][] = [
-          ["base", {}],
-          ["type", { type: AssetType.DIRECTORY }],
-          ["ignoreStrategy", { ignoreStrategy: emptyExclude }],
-        ];
-        const app = newApp();
-        const bundlers = cases.map(() => keyed());
-        outputAssets(
-          new TerraformStack(app, "s"),
-          bundlers,
-          (i) => cases[i][1],
-        );
-        const files = ["a.zip", "a.zip", "b.zip"].map((outputFileName) =>
-          countingBundler({ bundlerKey: "f", outputFileName }),
-        );
-        outputAssets(
-          new TerraformStack(app, "files"),
-          files,
-          () => ({ type: AssetType.FILE }),
-          "f",
-        );
-        app.synth();
-
-        expect(bundlers.map((b) => b.runs)).toEqual([1, 1, 1]);
-        expect(files.map((b) => b.runs)).toEqual([1, 0, 1]);
       });
 
       test("a stack-level salt shares the build but changes the hash", () => {
@@ -616,40 +738,46 @@ describe("identical TerraformAssets in one synth", () => {
         expect(read(b)).toBe("built");
       });
 
-      test("an excluded stack's sharer does not stop the selected stack staging", () => {
-        const app = Testing.app({
-          outdir,
-          context: {
-            "cdktn:bundlingStacks": ["selected"],
-            [CANONICAL_ASSET_HASHES]: true,
-          },
-        });
-        const bundlers = [keyed(), keyed()];
-        const dir = () => ({ type: AssetType.DIRECTORY });
-        const [skipped] = outputAssets(
-          new TerraformStack(app, "skipped"),
-          bundlers.slice(0, 1),
-          dir,
-        );
-        const [selected] = outputAssets(
-          new TerraformStack(app, "selected"),
-          bundlers.slice(1),
-          dir,
-        );
-        app.synth();
-
-        try {
-          expect(totalRuns(bundlers)).toBe(1);
-          expect(fs.existsSync(staged(skipped))).toBe(false);
-          expect(read(selected)).toBe("built");
-        } finally {
-          // The excluded stack's build is only reclaimed by the process exit
-          // sweep, which never fires under jest.
-          for (const d of leftover(...bundlers)) {
-            fs.rmSync(d, { recursive: true, force: true });
+      test.each([["skipped"], ["selected"]])(
+        "an excluded stack's sharer does not stop the selected stack staging (%s stack created first)",
+        (first) => {
+          const app = Testing.app({
+            outdir,
+            context: {
+              "cdktn:bundlingStacks": ["selected"],
+              [CANONICAL_ASSET_HASHES]: true,
+            },
+          });
+          const bundlers = [keyed(), keyed()];
+          const stacks: Record<string, TerraformStack> = {};
+          const created: Record<string, TerraformAsset> = {};
+          const order =
+            first === "skipped"
+              ? ["skipped", "selected"]
+              : ["selected", "skipped"];
+          for (const [i, name] of order.entries()) {
+            stacks[name] = new TerraformStack(app, name);
+            [created[name]] = outputAssets(
+              stacks[name],
+              [bundlers[i]],
+              dirType,
+            );
           }
-        }
-      });
+          app.synth();
+
+          try {
+            expect(totalRuns(bundlers)).toBe(1);
+            expect(fs.existsSync(staged(created.skipped))).toBe(false);
+            expect(read(created.selected)).toBe("built");
+          } finally {
+            // The excluded stack's build is only reclaimed by the process exit
+            // sweep, which never fires under jest.
+            for (const d of leftover(...bundlers)) {
+              fs.rmSync(d, { recursive: true, force: true });
+            }
+          }
+        },
+      );
     });
 
     // The legacy hash covers file contents only, so outputs that differ just

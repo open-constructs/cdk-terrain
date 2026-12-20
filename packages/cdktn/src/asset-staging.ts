@@ -29,6 +29,7 @@ import {
 import { CANONICAL_ASSET_HASHES } from "./features";
 import { ExcludeIgnoreStrategy, IIgnoreStrategy } from "./ignore-strategy";
 import { copySync, hashPath } from "./private/fs";
+import { sharesByKey } from "./private/staged-artifacts";
 
 // A resolved hash is used verbatim as a path segment (see `TerraformAsset.path`),
 // so it may only contain characters that are always safe there.
@@ -131,9 +132,10 @@ function hashCacheFor(root: IConstruct): Map<string, string> {
 }
 
 /**
- * An eager `OUTPUT` build, shared by every asset in one synth that resolves to
- * the same build key. The scratch directory outlives the build until the last
- * sharer has packed from it or dropped it.
+ * An eager `OUTPUT` build. Assets in one synth with matching build keys share
+ * one instance; a keyless build is held by its single asset. The scratch
+ * directory outlives the build until the last holder has packed from it or
+ * dropped it.
  */
 interface SharedBuild {
   readonly scratch: string;
@@ -142,15 +144,16 @@ interface SharedBuild {
   readonly baseHash: string;
   /** Assets still holding the build; the last release removes the scratch. */
   refs: number;
-  /** Registry entry to retire on the last release, when the build is shared. */
+  /** Registry entry to retire on the last release; set for every keyed build. */
   readonly registry?: { map: Map<string, SharedBuild>; key: string };
 }
 
 /**
  * Keyed `OUTPUT` builds of this synth, per construct-tree root, so assets with
- * the same source, ignore settings and packaging run a keyed bundler once.
- * Scoped to the root for the same reason as {@link hashCachesByRoot}; nothing
- * outlives one synth.
+ * the same bundlerKey, source, ignore settings, `extraHash` and packaging run
+ * a keyed bundler once. An entry for an asset that never stages stays until
+ * the root is collected. Scoped to the root for the same reason as
+ * {@link hashCachesByRoot}; nothing outlives one synth.
  */
 const sharedBuildsByRoot = new WeakMap<IConstruct, Map<string, SharedBuild>>();
 
@@ -331,7 +334,8 @@ export class AssetStaging extends Construct implements IAsset {
   private readonly canonicalAssetHashes: boolean;
 
   /**
-   * Output of an eager `OUTPUT`-hash build, carried to `stage()` for reuse.
+   * This asset's hold on an eager `OUTPUT` build, which may be shared.
+   * `stage()` packs from it and releases the hold.
    *
    * Undefined on every other path, where the build is deferred or absent.
    */
@@ -413,7 +417,7 @@ export class AssetStaging extends Construct implements IAsset {
         // skippability (#380); every other case hashes the source verbatim.
         const baseHash =
           this.bundler && assetHashType === AssetHashType.OUTPUT
-            ? this.hashOutput(canonical, archive)
+            ? this.hashOutput(canonical, archive, extraHash)
             : this.hashSource(canonical, archive);
 
         // For SOURCE, folding in bundlerKey is the only way build identity
@@ -468,7 +472,7 @@ export class AssetStaging extends Construct implements IAsset {
         this.canonicalAssetHashes
       ) {
         bundler = null;
-      } else if (this.bundler.bundlerKey) {
+      } else if (sharesByKey(this.bundler)) {
         bundler = `key:${this.bundler.bundlerKey}`;
       } else {
         bundler = `instance:${bundlerId(this.bundler)}`;
@@ -555,8 +559,12 @@ export class AssetStaging extends Construct implements IAsset {
    * hashed verbatim: `exclude` filters the source a bundler
    * reads, not the artifact it produces.
    */
-  private hashOutput(canonical: boolean, archive: boolean): string {
-    const buildKey = this.sharedBuildKey(canonical, archive);
+  private hashOutput(
+    canonical: boolean,
+    archive: boolean,
+    extraHash: string | undefined,
+  ): string {
+    const buildKey = this.sharedBuildKey(canonical, archive, extraHash);
     const builds = sharedBuildsFor(this.node.root);
     const shared = buildKey !== undefined ? builds.get(buildKey) : undefined;
     if (shared) {
@@ -566,8 +574,8 @@ export class AssetStaging extends Construct implements IAsset {
     }
 
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "cdktn-bundle-"));
-    // Registered so the exit sweep reclaims it if stage() never runs for an
-    // unsynthesized stack; stage() removes and unregisters it otherwise.
+    // The exit sweep reclaims it if no holder ever stages it; otherwise the
+    // last release through stage() removes and unregisters it.
     registerStrandedScratch(scratch);
     try {
       const { produced, outputType } = this.runBundle(scratch);
@@ -595,7 +603,7 @@ export class AssetStaging extends Construct implements IAsset {
       this.eagerBuild = build;
       return baseHash;
     } catch (e) {
-      // The build failed before `eagerBuild` was set, so stage() can never
+      // The build or its hash failed before `eagerBuild` was set, so stage() can never
       // reach this scratch to clean it. Reclaim it now rather than leaving a
       // potentially large tree (node_modules, build caches) to the exit sweep.
       this.cleanupScratch(scratch);
@@ -611,27 +619,30 @@ export class AssetStaging extends Construct implements IAsset {
    * `cacheKey` can state that equal inputs give equal builds. The key covers
    * what moves the build or how its result is validated and hashed: bundler,
    * source, ignore settings (and whether the bundler reads a filtered copy),
-   * hash scheme, `archive` hashing, file name and
-   * packaging shape. `extraHash` and the salt are not in it; each asset folds
-   * its own into its final hash.
+   * hash scheme, `archive` hashing, file name,
+   * packaging shape and `extraHash`. The stack salt is not in it; each asset
+   * folds it into its own final hash. A bundler that is not shared by key (see
+   * `sharesByKey`) never has a key.
    */
   private sharedBuildKey(
     canonical: boolean,
     archive: boolean,
+    extraHash: string | undefined,
   ): string | undefined {
-    const bundlerKey = this.bundler?.bundlerKey;
+    const bundler = this.bundler;
     const ignore = this.ignoreStrategy.cacheKey;
-    if (!bundlerKey || ignore === undefined) {
+    if (!bundler || !sharesByKey(bundler) || ignore === undefined) {
       return undefined;
     }
     return JSON.stringify({
-      bundlerKey,
+      bundlerKey: bundler.bundlerKey,
+      extraHash: extraHash ?? null,
       sourcePath: path.resolve(this.sourcePath),
       ignore,
       hasExclusions: this.hasExclusions,
       canonical,
       archive,
-      outputFileName: this.bundler!.outputFileName ?? null,
+      outputFileName: bundler.outputFileName ?? null,
       producesDirectory: this.packaging.producesDirectory,
       acceptsDirectorySource: this.packaging.acceptsDirectorySource,
       extension: this.packaging.extension,
@@ -792,9 +803,10 @@ export class AssetStaging extends Construct implements IAsset {
       return;
     }
 
-    // `OUTPUT` hashing already built the artifact in the constructor; package
-    // that exact result and release this asset's hold on it (the last release
-    // removes the scratch), rather than building twice.
+    // `OUTPUT` hashing already built the artifact, in this asset's or an
+    // earlier sharer's constructor; package that exact result and release this
+    // asset's hold on it (the last release removes the scratch), rather than
+    // building twice.
     if (this.eagerBuild) {
       try {
         this.packBundlerOutput(this.eagerBuild.produced, targetPath);

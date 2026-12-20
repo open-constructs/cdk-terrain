@@ -47,7 +47,10 @@ export interface TerraformAssetConfig {
    * `SOURCE` (the default) hashes the source path. `CUSTOM` uses the
    * `assetHash` value verbatim and requires it to be set. `OUTPUT` hashes the
    * source too, unless a `bundler` is set — then it hashes the bundler's
-   * built output, which forces an eager build (see `bundler`).
+   * built output, which forces an eager build (see `bundler`). A keyed
+   * bundler's `bundlerKey` must cover every input of its build under either
+   * hash type; under `OUTPUT`, assets with the same key, source, ignore
+   * settings, packaging and `extraHash` share one build within a synth.
    *
    * If `assetHash` is set, this must be `undefined` or `AssetHashType.CUSTOM`.
    *
@@ -111,8 +114,9 @@ export interface TerraformAssetConfig {
    * `bundlerKey` (or the same bundler object, when it has no key) and
    * exclude/ignore settings build once; the others copy the staged result. An
    * `ignoreStrategy` without a `cacheKey` opts out of sharing. Under `OUTPUT`
-   * hashing a keyed bundler builds once per app for such assets; a keyless
-   * one builds per asset, and identical outputs are packed once.
+   * hashing a keyed bundler builds once per app for such assets (with the
+   * same `extraHash`), so its `bundlerKey` must cover every input of its build;
+   * a keyless one builds per asset, and identical outputs are packed once.
    *
    * @default - the source is staged verbatim, with no build step
    */

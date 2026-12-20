@@ -39,3 +39,21 @@ export function registerStagedArtifact(
     staged.set(matchKey, artifactPath);
   }
 }
+
+/**
+ * Bundlers that must not be matched by `bundlerKey`, even though they have
+ * one (a chain with a keyless leg). Held weakly; adds no public surface.
+ */
+const keyUnshareable = new WeakSet<object>();
+
+/** Exclude `bundler` from sharing by `bundlerKey`; only the same instance matches it. */
+export function markKeyUnshareable(bundler: object): void {
+  keyUnshareable.add(bundler);
+}
+
+/** Whether assets may be matched on this bundler's `bundlerKey`. */
+export function sharesByKey(bundler: {
+  readonly bundlerKey?: string;
+}): boolean {
+  return !!bundler.bundlerKey && !keyUnshareable.has(bundler);
+}

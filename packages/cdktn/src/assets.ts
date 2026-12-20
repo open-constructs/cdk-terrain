@@ -9,6 +9,7 @@ import {
   chainBundlerRequiresAtLeastOneBundler,
 } from "./errors";
 import { archiveSync, copySync } from "./private/fs";
+import { markKeyUnshareable, sharesByKey } from "./private/staged-artifacts";
 import { IIgnoreStrategy } from "./ignore-strategy";
 
 /**
@@ -402,14 +403,18 @@ export interface IAssetBundler {
    * changed build silently reuses a stale artifact. {@link BundlerKey} builds
    * one from an ordered set of parts.
    *
+   * The key must cover every input that can change the build output, under
+   * both `SOURCE` and `OUTPUT` hashing.
+   *
    * Within one synth, assets with the same source, hash, packaging,
    * `bundlerKey` and exclude/ignore settings share one build: the first runs
-   * the bundler and the rest copy its staged artifact. Under `OUTPUT` hashing
-   * a keyed bundler builds once per app for assets with the same source,
-   * ignore settings and packaging, and each asset still folds in its own
-   * `extraHash`. A bundler without a key is shared only by assets that use the
-   * same bundler object, and under `OUTPUT` hashing builds once per asset.
-   * An `ignoreStrategy` without a `cacheKey` opts out of sharing.
+   * the bundler and the rest copy its staged artifact. Under `OUTPUT` hashing,
+   * assets with the same key, source, ignore settings, packaging and
+   * `extraHash` share one build per app, so a keyed bundler's `bundle()` runs
+   * once per app rather than once per asset. A bundler without a key is shared
+   * only by assets that use the same bundler object, and under `OUTPUT`
+   * hashing builds once per asset. An `ignoreStrategy` without a `cacheKey`
+   * opts out of sharing.
    *
    * Mirrors {@link IIgnoreStrategy.cacheKey}: omit it when the build cannot be
    * summarized as a string, and fall back to `extraHash`.
@@ -530,7 +535,7 @@ export class BundlerKey {
  * The chain's `bundlerKey` folds in *every* leg's key, so identity is the same
  * regardless of which leg ends up running — a build that could have gone local
  * or Docker is one asset, not two. If any leg has no `bundlerKey`, the chain
- * has none and is never shared across instances.
+ * is shared only with itself (the same instance), never by key.
  *
  * This makes the legs interchangeable only if they produce equivalent output.
  * Under `SOURCE` hashing they must: a machine with a host tool and one without
@@ -554,15 +559,19 @@ export class ChainBundler implements IAssetBundler {
     if (bundlers.length === 0) {
       throw chainBundlerRequiresAtLeastOneBundler();
     }
-    // Fold in every leg's key so which leg runs cannot change identity. If any
-    // leg has no key, the chain has none either: a keyless leg's output cannot
-    // be trusted to match another chain's, and when the keyed leg declines the
-    // keyless one is what runs, so a partial key would let different builds
-    // share one artifact.
-    const keys = bundlers.map((b) => b.bundlerKey);
-    this.bundlerKey = keys.every((k) => k !== undefined && k !== "")
-      ? BundlerKey.of("chain", ...(keys as string[])).toString()
+    // Fold in every leg's key so which leg runs cannot change identity. A leg
+    // without a key contributes an empty part, still distinguishing "two legs"
+    // from "one leg" positionally.
+    const keys = bundlers.map((b) => b.bundlerKey ?? "");
+    this.bundlerKey = keys.some((k) => k !== "")
+      ? BundlerKey.of("chain", ...keys).toString()
       : undefined;
+    // A keyless leg's output cannot be trusted to match another chain's, and
+    // when the keyed leg declines the keyless one is what runs. Such a chain
+    // keeps its key (it is part of the asset hash) but is never shared by it.
+    if (bundlers.some((b) => !sharesByKey(b))) {
+      markKeyUnshareable(this);
+    }
 
     // The staged file name is fixed at construction, before any leg runs, so
     // legs that declare one must agree — otherwise the name would depend on
