@@ -414,30 +414,56 @@ describe("identical TerraformAssets in one synth", () => {
         expect(leftover(...bundlers)).toEqual([]);
       });
 
-      test("chains with a keyless leg keep their v0.25 bundlerKey but are never shared by it", () => {
-        const app = newApp();
-        const declined = {
-          bundlerKey: "docker::abc",
-          bundle: () => BundleResult.declined(),
-        };
-        const legs = [
-          countingBundler({ content: "built-A" }),
-          countingBundler({ content: "built-B" }),
-        ];
-        const bundlers = legs.map((leg) => ChainBundler.of(declined, leg));
-        const assets = outputAssets(
-          new TerraformStack(app, "s"),
-          bundlers as any,
-          () => ({ type: AssetType.DIRECTORY }),
-        );
-        app.synth();
+      const declinedLeg = () => ({
+        bundlerKey: "docker::abc",
+        bundle: () => BundleResult.declined(),
+      });
+      const mixed = (leg: unknown) =>
+        ChainBundler.of(declinedLeg(), leg as any);
+      const chainShapes: [string, (leg: unknown) => any][] = [
+        ["a mixed chain", mixed],
+        [
+          "a mixed chain nested in a keyed chain",
+          (leg) => ChainBundler.of(mixed(leg), keyed()),
+        ],
+      ];
 
-        const v025Key = BundlerKey.of("chain", "docker::abc", "").toString();
-        expect(bundlers.map((b) => b.bundlerKey)).toEqual([v025Key, v025Key]);
-        expect(legs.map((l) => l.runs)).toEqual([1, 1]);
-        expect(read(assets[0])).toBe("built-A");
-        expect(read(assets[1])).toBe("built-B");
-        expect(leftover(...legs)).toEqual([]);
+      describe.each(chainShapes)("%s", (_name, makeChain) => {
+        test.each([
+          [AssetHashType.OUTPUT, true],
+          [AssetHashType.OUTPUT, false],
+          [AssetHashType.SOURCE, true],
+          [AssetHashType.SOURCE, false],
+        ])(
+          "keeps its v0.25 bundlerKey but is never shared by it (%s, canonical %s)",
+          (assetHashType, canonical) => {
+            const app = newApp(canonical);
+            const legs = [
+              countingBundler({ content: "built-A" }),
+              countingBundler({ content: "built-B" }),
+            ];
+            const bundlers = legs.map((leg) => makeChain(leg));
+            const assets = addAssets(new TerraformStack(app, "s"), 2, (i) => ({
+              bundler: bundlers[i],
+              assetHashType,
+              type: AssetType.DIRECTORY,
+            }));
+            app.synth();
+
+            expect(bundlers[0].bundlerKey).toBe(bundlers[1].bundlerKey);
+            expect(legs.map((l) => l.runs)).toEqual([1, 1]);
+            expect(read(assets[0])).toBe("built-A");
+            expect(read(assets[1])).toBe("built-B");
+            expect(leftover(...legs)).toEqual([]);
+          },
+        );
+      });
+
+      test("a mixed chain keeps the v0.25 bundlerKey", () => {
+        const leg = countingBundler({ content: "x" });
+        expect(mixed(leg).bundlerKey).toBe(
+          BundlerKey.of("chain", "docker::abc", "").toString(),
+        );
       });
 
       test("the same assets across two stacks run once", () => {
@@ -638,29 +664,39 @@ describe("identical TerraformAssets in one synth", () => {
 
       test("separate Apps with the same key each build", () => {
         const bundlers = [keyed(), keyed()];
-        for (const bundler of bundlers) {
-          const app = newApp();
-          outputAssets(new TerraformStack(app, "s"), [bundler]);
-          app.synth();
-          fs.rmSync(path.join(outdir, "stacks"), {
-            recursive: true,
-            force: true,
+        const outdirs = bundlers.map(() => tempDir());
+        try {
+          // Both Apps exist before either synthesizes, so only per-App
+          // scoping keeps their builds apart.
+          const apps = outdirs.map((dir, i) => {
+            const app = Testing.app({
+              outdir: dir,
+              enableFutureFlags: false,
+              context: { [CANONICAL_ASSET_HASHES]: true },
+            });
+            outputAssets(new TerraformStack(app, "s"), [bundlers[i]]);
+            return app;
           });
-        }
+          apps.forEach((app) => app.synth());
 
-        expect(bundlers.map((b) => b.runs)).toEqual([1, 1]);
-        expect(leftover(...bundlers)).toEqual([]);
+          expect(bundlers.map((b) => b.runs)).toEqual([1, 1]);
+          expect(leftover(...bundlers)).toEqual([]);
+        } finally {
+          outdirs.forEach((dir) =>
+            fs.rmSync(dir, { recursive: true, force: true }),
+          );
+        }
       });
 
       test("a copy hit on one sharer leaves the build usable by a sharer still pending", () => {
         const app = newApp();
+        const plain = new TerraformStack(app, "a");
         const salted = new TerraformStack(app, "salted");
         salted.node.setContext("cdktn:assetHashSalt", "salt");
         const bundlers = [keyed(), keyed(), keyed()];
-        // The plain stack synthesizes first: its second asset copies the
-        // first's artifact (a copy hit) while the salted asset, with another
-        // hash, is still waiting on the same build.
-        const plain = new TerraformStack(app, "a");
+        // The plain stack synthesizes first (construction order): its second
+        // asset copies the first's artifact (a copy hit) while the salted
+        // asset, with another hash, is still waiting on the same build.
         const [first, second] = outputAssets(
           plain,
           bundlers.slice(0, 2),

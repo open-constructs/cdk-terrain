@@ -497,7 +497,7 @@ export class AssetStaging extends Construct implements IAsset {
    * @internal
    */
   public get _sharesReusedArtifact(): boolean {
-    return !this.customAssetHash && !!this.bundler?.bundlerKey;
+    return !this.customAssetHash && !!this.bundler && sharesByKey(this.bundler);
   }
 
   /**
