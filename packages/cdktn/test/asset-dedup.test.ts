@@ -501,6 +501,77 @@ describe("identical TerraformAssets in one synth", () => {
         }
       });
 
+      test("a failed keyed build is not cached: the next matching asset builds and synth succeeds", () => {
+        const app = newApp();
+        const failing = countingBundler({
+          bundlerKey: "k",
+          failOnFirstRun: true,
+        });
+        const stack = new TerraformStack(app, "s");
+        expect(() => outputAssets(stack, [failing])).toThrow("bundler boom");
+        const retry = keyed();
+        const [asset] = outputAssets(
+          stack,
+          [retry],
+          () => ({ type: AssetType.DIRECTORY }),
+          "retry",
+        );
+        app.synth();
+
+        expect(failing.runs).toBe(1);
+        expect(retry.runs).toBe(1);
+        expect(read(asset)).toBe("built");
+        expect(fs.readdirSync(scratchRoot)).toEqual([]);
+      });
+
+      test("a different outputFileName, asset type or empty ignore strategy builds separately", () => {
+        const emptyExclude: IIgnoreStrategy = {
+          cacheKey: "exclude:[]",
+          ignores: () => false,
+        } as any;
+        const cases: [string, Partial<TerraformAssetConfig>][] = [
+          ["base", {}],
+          ["type", { type: AssetType.DIRECTORY }],
+          ["ignoreStrategy", { ignoreStrategy: emptyExclude }],
+        ];
+        const app = newApp();
+        const bundlers = cases.map(() => keyed());
+        outputAssets(
+          new TerraformStack(app, "s"),
+          bundlers,
+          (i) => cases[i][1],
+        );
+        const files = ["a.zip", "a.zip", "b.zip"].map((outputFileName) =>
+          countingBundler({ bundlerKey: "f", outputFileName }),
+        );
+        outputAssets(
+          new TerraformStack(app, "files"),
+          files,
+          () => ({ type: AssetType.FILE }),
+          "f",
+        );
+        app.synth();
+
+        expect(bundlers.map((b) => b.runs)).toEqual([1, 1, 1]);
+        expect(files.map((b) => b.runs)).toEqual([1, 0, 1]);
+      });
+
+      test("a stack-level salt shares the build but changes the hash", () => {
+        const app = newApp();
+        const salted = new TerraformStack(app, "salted");
+        salted.node.setContext("cdktn:assetHashSalt", "salt");
+        const plain = new TerraformStack(app, "plain");
+        const bundlers = [keyed(), keyed()];
+        const dir = () => ({ type: AssetType.DIRECTORY });
+        const [a] = outputAssets(plain, bundlers.slice(0, 1), dir);
+        const [b] = outputAssets(salted, bundlers.slice(1), dir);
+        app.synth();
+
+        expect(totalRuns(bundlers)).toBe(1);
+        expect(b.assetHash).not.toBe(a.assetHash);
+        expect(read(b)).toBe("built");
+      });
+
       test("an excluded stack's sharer does not stop the selected stack staging", () => {
         const app = Testing.app({
           outdir,

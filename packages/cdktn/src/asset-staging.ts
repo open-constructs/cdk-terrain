@@ -609,7 +609,8 @@ export class AssetStaging extends Construct implements IAsset {
    * Only a bundler with a `bundlerKey` and an ignore strategy with a
    * `cacheKey` can state that equal inputs give equal builds. The key covers
    * what moves the build or how its result is validated and hashed: bundler,
-   * source, ignore settings, hash scheme, `archive` hashing, file name and
+   * source, ignore settings (and whether the bundler reads a filtered copy),
+   * hash scheme, `archive` hashing, file name and
    * packaging shape. `extraHash` and the salt are not in it; each asset folds
    * its own into its final hash.
    */
@@ -626,6 +627,7 @@ export class AssetStaging extends Construct implements IAsset {
       bundlerKey,
       sourcePath: path.resolve(this.sourcePath),
       ignore,
+      hasExclusions: this.hasExclusions,
       canonical,
       archive,
       outputFileName: this.bundler!.outputFileName ?? null,
