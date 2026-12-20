@@ -111,7 +111,8 @@ export interface TerraformAssetConfig {
    * `bundlerKey` (or the same bundler object, when it has no key) and
    * exclude/ignore settings build once; the others copy the staged result. An
    * `ignoreStrategy` without a `cacheKey` opts out of sharing. Under `OUTPUT`
-   * hashing every asset still builds, but identical outputs are packed once.
+   * hashing a keyed bundler builds once per app for such assets; a keyless
+   * one builds per asset, and identical outputs are packed once.
    *
    * @default - the source is staged verbatim, with no build step
    */

@@ -394,6 +394,141 @@ describe("identical TerraformAssets in one synth", () => {
       expect(fs.readdirSync(scratchRoot)).toEqual([]);
     });
 
+    describe("keyed bundlers build once per app", () => {
+      const outputAssets = (
+        stack: TerraformStack,
+        bundlers: { runs: number }[],
+        config: (i: number) => Partial<TerraformAssetConfig> = () => ({}),
+        prefix = "asset",
+      ) =>
+        addAssets(
+          stack,
+          bundlers.length,
+          (i) => ({
+            bundler: bundlers[i] as any,
+            assetHashType: AssetHashType.OUTPUT,
+            ...config(i),
+          }),
+          prefix,
+        );
+
+      test("seven separate instances of one bundlerKey run once, stage identical bytes and leave no scratch", () => {
+        const app = newApp();
+        const bundlers = Array.from({ length: 7 }, () => keyed());
+        const assets = outputAssets(new TerraformStack(app, "s"), bundlers);
+        app.synth();
+
+        expect(totalRuns(bundlers)).toBe(1);
+        for (const asset of assets) {
+          expect(asset.assetHash).toBe(assets[0].assetHash);
+        }
+        expectAllIdentical(assets);
+        expect(fs.readdirSync(scratchRoot)).toEqual([]);
+      });
+
+      test("the same assets across two stacks run once", () => {
+        const app = newApp();
+        const bundlers = Array.from({ length: 4 }, () => keyed());
+        const assets = [
+          ...outputAssets(
+            new TerraformStack(app, "a"),
+            bundlers.slice(0, 2),
+            () => ({}),
+            "x",
+          ),
+          ...outputAssets(
+            new TerraformStack(app, "b"),
+            bundlers.slice(2),
+            () => ({}),
+            "y",
+          ),
+        ];
+        app.synth();
+
+        expect(totalRuns(bundlers)).toBe(1);
+        expectAllIdentical(assets);
+        expect(fs.readdirSync(scratchRoot)).toEqual([]);
+      });
+
+      test("a different extraHash shares the build but not the final hash", () => {
+        const app = newApp();
+        const bundlers = [keyed(), keyed()];
+        const assets = outputAssets(
+          new TerraformStack(app, "s"),
+          bundlers,
+          (i) => ({
+            type: AssetType.DIRECTORY,
+            extraHash: `e${i}`,
+          }),
+        );
+        app.synth();
+
+        expect(totalRuns(bundlers)).toBe(1);
+        expect(assets[1].assetHash).not.toBe(assets[0].assetHash);
+        for (const asset of assets) {
+          expect(read(asset)).toBe("built");
+        }
+        expect(fs.readdirSync(scratchRoot)).toEqual([]);
+      });
+
+      test("a different exclude, source or bundlerKey builds separately", () => {
+        const otherSrc = tempDir();
+        fs.writeFileSync(path.join(otherSrc, "b.txt"), "other");
+        try {
+          const app = newApp();
+          const bundlers = [
+            keyed(),
+            keyed(),
+            keyed(),
+            countingBundler({ bundlerKey: "other" }),
+          ];
+          const assets = outputAssets(
+            new TerraformStack(app, "s"),
+            bundlers,
+            (i) => ({
+              type: AssetType.DIRECTORY,
+              ...[{}, { exclude: ["a.txt"] }, { path: otherSrc }, {}][i],
+            }),
+          );
+          app.synth();
+
+          expect(bundlers.map((b) => b.runs)).toEqual([1, 1, 1, 1]);
+          for (const asset of assets) {
+            expect(read(asset)).toBe("built");
+          }
+        } finally {
+          fs.rmSync(otherSrc, { recursive: true, force: true });
+        }
+      });
+
+      test("an excluded stack's sharer does not stop the selected stack staging", () => {
+        const app = Testing.app({
+          outdir,
+          context: {
+            "cdktn:bundlingStacks": ["selected"],
+            [CANONICAL_ASSET_HASHES]: true,
+          },
+        });
+        const bundlers = [keyed(), keyed()];
+        const dir = () => ({ type: AssetType.DIRECTORY });
+        const [skipped] = outputAssets(
+          new TerraformStack(app, "skipped"),
+          bundlers.slice(0, 1),
+          dir,
+        );
+        const [selected] = outputAssets(
+          new TerraformStack(app, "selected"),
+          bundlers.slice(1),
+          dir,
+        );
+        app.synth();
+
+        expect(totalRuns(bundlers)).toBe(1);
+        expect(fs.existsSync(staged(skipped))).toBe(false);
+        expect(read(selected)).toBe("built");
+      });
+    });
+
     // The legacy hash covers file contents only, so outputs that differ just
     // in file names hash alike and must still each stage their own names.
     const variants = [
