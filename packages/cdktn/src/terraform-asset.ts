@@ -10,13 +10,12 @@ import {
   IAssetBundler,
   IAssetPackaging,
 } from "./assets";
+import { AssetStaging, stackRequiresBundling } from "./asset-staging";
+import { IIgnoreStrategy } from "./ignore-strategy";
 import {
-  AssetStaging,
   findStagedArtifact,
   registerStagedArtifact,
-  stackRequiresBundling,
-} from "./asset-staging";
-import { IIgnoreStrategy } from "./ignore-strategy";
+} from "./private/staged-artifacts";
 import {
   copySync,
   findFileAboveCwd,
@@ -111,8 +110,8 @@ export interface TerraformAssetConfig {
    * Within one synth, assets with the same source, hash, packaging,
    * `bundlerKey` (or the same bundler object, when it has no key) and
    * exclude/ignore settings build once; the others copy the staged result. An
-   * `ignoreStrategy` without a `cacheKey` opts out of sharing. Under `OUTPUT` hashing every asset still
-   * builds, but identical outputs are packed once.
+   * `ignoreStrategy` without a `cacheKey` opts out of sharing. Under `OUTPUT`
+   * hashing every asset still builds, but identical outputs are packed once.
    *
    * @default - the source is staged verbatim, with no build step
    */
