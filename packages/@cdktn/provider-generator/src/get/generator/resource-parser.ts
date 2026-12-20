@@ -29,7 +29,9 @@ import {
 } from "./models";
 import { detectAttributeLoops } from "./loop-detection";
 import { deduplicateStructs } from "./struct-dedup";
+import { StructRegistry } from "./struct-registry";
 import { shouldSkipAttribute } from "./skipped-attributes";
+import { MAX_STRUCT_NAME_LENGTH, structClassName } from "./struct-name";
 
 // Can't be used in expressions like "export * as <keyword> from ... "
 // filtered from all keywords from: https://github.com/microsoft/TypeScript/blob/503604c884bd0557c851b11b699ef98cdb65b93b/src/compiler/types.ts#L114-L197
@@ -65,6 +67,14 @@ const isReservedClassOrNamespaceName = (className: string): boolean => {
 
 const isReservedStructClassName = (className: string): boolean => {
   return className.toLowerCase().endsWith("list");
+};
+
+// The resource (or provider) scope that every nested scope hangs off.
+const rootScope = (scope: Scope): Scope => {
+  while (scope.parent && (scope.isProvider || !scope.parent.isProvider)) {
+    scope = scope.parent;
+  }
+  return scope;
 };
 
 const getFileName = (provider: ProviderName, baseName: string): string => {
@@ -119,16 +129,43 @@ function deduplicateAttributesWithSameName(
   });
 }
 
+type DedupMode = "full" | "compat";
+
 // Gated while the naming strategy is settled; unset means unchanged output.
-function readDedupMode(): "full" | undefined {
+// "full" merges duplicates outright and renames types; "compat" shares only
+// their machinery, keeping every interface name.
+function readDedupMode(): DedupMode | undefined {
   const mode = process.env.CDKTN_STRUCT_DEDUP_MODE;
   if (!mode) return undefined;
-  if (mode !== "full") {
+  if (mode !== "full" && mode !== "compat") {
     throw new Error(
-      `Unknown CDKTN_STRUCT_DEDUP_MODE "${mode}" (expected "full")`,
+      `Unknown CDKTN_STRUCT_DEDUP_MODE "${mode}" (expected "full" or "compat")`,
     );
   }
   return mode;
+}
+
+/**
+ * Loads CDKTN_STRUCT_DEDUP_REGISTRY. Callers load it once per run and save it
+ * only after the bindings are written. It holds bare struct names, which
+ * collide across providers, so it serves exactly one provider.
+ */
+export function readStructRegistry(
+  providers: string[],
+): StructRegistry | undefined {
+  const file = process.env.CDKTN_STRUCT_DEDUP_REGISTRY;
+  if (!file) return undefined;
+  if (!readDedupMode()) {
+    throw new Error(
+      "CDKTN_STRUCT_DEDUP_REGISTRY is set but CDKTN_STRUCT_DEDUP_MODE is not",
+    );
+  }
+  if (providers.length > 1) {
+    throw new Error(
+      `CDKTN_STRUCT_DEDUP_REGISTRY serves one provider, but this run has ${providers.length}: ${providers.join(", ")}`,
+    );
+  }
+  return providers.length ? StructRegistry.load(file) : undefined;
 }
 
 class Parser {
@@ -138,7 +175,8 @@ class Parser {
     private classNames: string[],
     private usedBaseNames: Map<string, string>,
     private targetVersions?: TerraformTargetVersions,
-    private dedupMode?: "full",
+    private dedupMode?: DedupMode,
+    private structRegistry?: StructRegistry,
   ) {}
 
   private uniqueClassName(className: string): string {
@@ -297,8 +335,17 @@ class Parser {
     );
 
     if (this.dedupMode) {
-      const removedStructs = deduplicateStructs(attributes);
-      this.structs = this.structs.filter((s) => !removedStructs.has(s));
+      const compatible = this.dedupMode === "compat";
+      const removedStructs = deduplicateStructs(
+        attributes,
+        compatible,
+        this.structRegistry,
+      );
+      if (compatible) {
+        removedStructs.forEach((winner, st) => (st.sharesWith = winner));
+      } else {
+        this.structs = this.structs.filter((st) => !removedStructs.has(st));
+      }
     }
 
     attributes = deduplicateAttributesWithSameName(attributes);
@@ -721,11 +768,21 @@ class Parser {
     const possibleName = toPascalCase(
       scope.map((x) => toSnakeCase(x.name)).join("_"),
     );
-    const name = this.uniqueClassName(
-      isReservedStructClassName(possibleName)
-        ? `${possibleName}Struct`
-        : possibleName,
-    );
+    const fullName = isReservedStructClassName(possibleName)
+      ? `${possibleName}Struct`
+      : possibleName;
+    // Names that fit keep the pre-cap naming: a single "A", which can repeat
+    // across modules and may be published.
+    let name = this.classNames.includes(fullName) ? `${fullName}A` : fullName;
+    if (name.length > MAX_STRUCT_NAME_LENGTH) {
+      // Shorten after adding the suffix, so it can't exceed the cap.
+      const head = toPascalCase(toSnakeCase(rootScope(scope[0]).name));
+      name = structClassName(fullName, head);
+      for (let suffix = "A"; this.classNames.includes(name); suffix += "A") {
+        name = structClassName(`${fullName}${suffix}`, head);
+      }
+    }
+    this.classNames.push(name);
 
     const parent = scope[scope.length - 1];
     // blockType.nesting_mode => list/set & blockType.max_items === 1,
@@ -750,7 +807,10 @@ export class ResourceParser {
   private resources: Record<string, ResourceModel> = {};
   private readonly dedupMode = readDedupMode();
 
-  constructor(private readonly targetVersions?: TerraformTargetVersions) {}
+  constructor(
+    private readonly targetVersions?: TerraformTargetVersions,
+    private readonly structRegistry?: StructRegistry,
+  ) {}
 
   public parse(
     fqpn: FQPN,
@@ -762,12 +822,14 @@ export class ResourceParser {
     if (this.resources[type]) {
       return this.resources[type];
     }
+    this.structRegistry?.claim(fqpn);
 
     const parser = new Parser(
       this.uniqueClassnames,
       this.uniqueBaseNames,
       this.targetVersions,
       this.dedupMode,
+      this.structRegistry,
     );
     const resource = parser.resourceFrom(
       fqpn,

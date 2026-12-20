@@ -65,6 +65,14 @@ export const Errors = {
   },
 };
 
+/** Whether `error` is an ENOENT spawn failure of the selected binary. */
+export function isMissingTerraformBinary(error: unknown): boolean {
+  const spawnError = error as { code?: unknown; path?: unknown } | null;
+  return (
+    spawnError?.code === "ENOENT" && spawnError.path === terraformBinaryName()
+  );
+}
+
 /**
  * Turns an ENOENT spawn failure of the selected Terraform-compatible binary
  * into a Usage error that says how to pick another binary. Any other error
@@ -73,8 +81,7 @@ export const Errors = {
  */
 export function withMissingTerraformBinaryHint(error: unknown): unknown {
   const binary = terraformBinaryName();
-  const spawnError = error as { code?: unknown; path?: unknown } | null;
-  if (spawnError?.code !== "ENOENT" || spawnError.path !== binary) {
+  if (!isMissingTerraformBinary(error)) {
     return error;
   }
   return Errors.Usage(

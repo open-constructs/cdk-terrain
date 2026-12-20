@@ -51,7 +51,7 @@
     "validator": "^13.15.35"
   },
   "devDependencies": {
-    "@types/node": "22.20.7",
+    "@types/node": "22.20.8",
     "@types/cross-spawn": "6.0.6",
     "@types/follow-redirects": "1.14.4",
     "@types/fs-extra": "11.0.4",

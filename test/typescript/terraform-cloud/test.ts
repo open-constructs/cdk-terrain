@@ -4,8 +4,9 @@ import { TestDriver, onPosix } from "../../test-helper";
 import * as crypto from "crypto";
 import { readFileSync } from "fs-extra";
 
-const { TERRAFORM_CLOUD_TOKEN, GITHUB_RUN_NUMBER, TERRAFORM_VERSION } =
-  process.env;
+const { GITHUB_RUN_NUMBER, TERRAFORM_VERSION } = process.env;
+// Empty when unset, which skips the authed tests
+const TERRAFORM_CLOUD_TOKEN = process.env.TERRAFORM_CLOUD_TOKEN ?? "";
 const withAuth = TERRAFORM_CLOUD_TOKEN ? onPosix : it.skip;
 
 if (!TERRAFORM_CLOUD_TOKEN) {
@@ -70,7 +71,7 @@ describe("full integration test", () => {
 
     switch (response.status) {
       case 204:
-        return true;
+        return;
       case 404:
         throw new Error(
           `Workspace not found, or unauthorized: ${response.statusText}`,

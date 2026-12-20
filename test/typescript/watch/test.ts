@@ -73,6 +73,9 @@ const screenOutput = (
   let lines: string[] = [];
   let exited: boolean = false;
 
+  if (!pty.stdout) {
+    throw new Error("screenOutput needs a child process with piped stdout");
+  }
   pty.stdout.on("data", (line) => {
     // buffer until we get a new subscriber
     if (subscriber === undefined) lines.push(line);

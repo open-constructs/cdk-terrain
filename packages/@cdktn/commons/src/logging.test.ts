@@ -1,5 +1,8 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
+import * as fs from "fs-extra";
+import * as os from "os";
+import * as path from "path";
 
 describe("CDKTF_LOG_LEVEL", () => {
   const originalEnv = process.env;
@@ -14,11 +17,19 @@ describe("CDKTF_LOG_LEVEL", () => {
     process.env = originalEnv;
   });
 
-  /** Loads the logger afresh, as it reads the environment on import, and returns the levels it prints. */
-  async function printedLevels(): Promise<string[]> {
+  /** Loads the logger afresh, as it reads the environment on import. */
+  async function loadLogger() {
     jest.resetModules();
     // via the package barrel, because util.ts and logging.ts import each other
-    const { logger } = await import("./index");
+    return import("./index");
+  }
+
+  /** Loads the logger afresh and returns the levels it prints. */
+  async function printedLevels(
+    before: (logger: typeof import("./index").logger) => void = () => {},
+  ): Promise<string[]> {
+    const { logger } = await loadLogger();
+    before(logger);
     const printed: string[] = [];
     const write = jest
       .spyOn(process.stdout, "write")
@@ -54,4 +65,36 @@ describe("CDKTF_LOG_LEVEL", () => {
       expect(await printedLevels()).toEqual(expected);
     },
   );
+
+  it("restores the starting level after setLevel when CDKTF_LOG_LEVEL is not a log4js level", async () => {
+    process.env.CDKTF_LOG_LEVEL = "warning";
+
+    expect(
+      await printedLevels((logger) => {
+        logger.setLevel("ERROR");
+        logger.useDefaultLevel();
+      }),
+    ).toEqual(["info", "error"]);
+  });
+
+  it("restores debug when logging to a file", async () => {
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), "cdktn-log-"));
+    process.env.CDKTF_LOG_FILE_DIRECTORY = logDir;
+    process.env.CDKTF_LOG_LEVEL = "error";
+    try {
+      const { logger, logFileName } = await loadLogger();
+      const log4js = await import("log4js");
+      logger.setLevel("ERROR");
+      logger.useDefaultLevel();
+      logger.debug("debug-message");
+      // flushes and closes the log file
+      await new Promise((resolve) => log4js.shutdown(resolve));
+
+      expect(fs.readFileSync(path.join(logDir, logFileName), "utf8")).toContain(
+        "debug-message",
+      );
+    } finally {
+      fs.removeSync(logDir);
+    }
+  });
 });

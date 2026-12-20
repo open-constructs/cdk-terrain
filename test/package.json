@@ -16,6 +16,7 @@
     "@types/fs-extra": "^11.0.4",
     "@types/has-ansi": "^5.0.2",
     "@types/jest": "30.0.0",
+    "@types/node": "22.20.7",
     "cross-spawn": "^7.0.6",
     "execa": "^5.1.1",
     "fflate": "^0.8.2",
@@ -25,7 +26,7 @@
     "jsii-rosetta": "~6.0.0",
     "strip-ansi": "^6.0.1",
     "ts-jest": "29.4.9",
-    "typescript": "5.4.5",
+    "typescript": "~6.0.3",
     "verdaccio": "^6.7.1"
   }
 }

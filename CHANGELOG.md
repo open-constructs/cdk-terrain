@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.25.3](https://github.com/open-constructs/cdk-terrain/compare/v0.25.2...v0.25.3) (2026-12-19)
+
+
+### Features
+
+* **lib:** add OpenTofu state and plan encryption ([#611](https://github.com/open-constructs/cdk-terrain/issues/611)) ([824f130](https://github.com/open-constructs/cdk-terrain/commit/824f1308f5f7ba67dcff4b19fd1634e9b9c21d13))
+* **lib:** add typed OpenTofu key providers and the external method ([#623](https://github.com/open-constructs/cdk-terrain/issues/623)) ([015ac63](https://github.com/open-constructs/cdk-terrain/commit/015ac63af3002a6149b60490576061a5b8e2c31e))
+* **lib:** support destroy in the resource lifecycle block ([#673](https://github.com/open-constructs/cdk-terrain/issues/673)) ([04fa6ef](https://github.com/open-constructs/cdk-terrain/commit/04fa6ef6f999a8164f9673e9374f1fb6655b095c))
+* **provider-generator:** add compatible struct dedup mode ([#622](https://github.com/open-constructs/cdk-terrain/issues/622)) ([a14855f](https://github.com/open-constructs/cdk-terrain/commit/a14855f6dc517b4c9dd3245d80988fb827ac340c))
+* **provider-generator:** keep struct dedup owners across provider releases ([#661](https://github.com/open-constructs/cdk-terrain/issues/661)) ([4c1bce4](https://github.com/open-constructs/cdk-terrain/commit/4c1bce426bd6ae4e7324616b4501598f9a8d042e))
+
+
+### Bug Fixes
+
+* **cli:** apply CDKTF_LOG_LEVEL to terminal output ([#667](https://github.com/open-constructs/cdk-terrain/issues/667)) ([007b049](https://github.com/open-constructs/cdk-terrain/commit/007b0494ef34efc6e661d1a19a19fc1d761b388f))
+* **cli:** keep running when the stdout reader closes mid-run ([#645](https://github.com/open-constructs/cdk-terrain/issues/645)) ([4c73f1e](https://github.com/open-constructs/cdk-terrain/commit/4c73f1e473e3db840c541cab17643acf3d6dc0bf))
+* **cli:** keep the version probes quiet when terraform is missing ([#671](https://github.com/open-constructs/cdk-terrain/issues/671)) ([4a52cf7](https://github.com/open-constructs/cdk-terrain/commit/4a52cf7e461a3669b3089a486ad56a38dbfdb76e))
+* **cli:** name the binary options when terraform is not on PATH ([#638](https://github.com/open-constructs/cdk-terrain/issues/638)) ([f7df04e](https://github.com/open-constructs/cdk-terrain/commit/f7df04e1fff5f14f58b08b4c4edfed175f58b049))
+* **cli:** print the app's stderr once when synth fails ([#665](https://github.com/open-constructs/cdk-terrain/issues/665)) ([2e819da](https://github.com/open-constructs/cdk-terrain/commit/2e819da23bf9c9f2445d3e0b3c64664abec2262e))
+* **cli:** read and write cdktf.json in the project directory ([#644](https://github.com/open-constructs/cdk-terrain/issues/644)) ([cfc7853](https://github.com/open-constructs/cdk-terrain/commit/cfc7853bb0e98b2bd0143b660baf699fba838c2f))
+* **cli:** restore the starting log level after convert ([#675](https://github.com/open-constructs/cdk-terrain/issues/675)) ([7b66d7d](https://github.com/open-constructs/cdk-terrain/commit/7b66d7d77d654a06736ed1bcb98804f633a20770))
+* **examples:** add missing setup.js to azure-service-bus-queue-trigger example ([#657](https://github.com/open-constructs/cdk-terrain/issues/657)) ([15a333f](https://github.com/open-constructs/cdk-terrain/commit/15a333fe7bd6e25b4ec4bcb44d7db6453d685b84))
+* **examples:** drop the delisted Azure naming module from go-azure ([#674](https://github.com/open-constructs/cdk-terrain/issues/674)) ([1bd6728](https://github.com/open-constructs/cdk-terrain/commit/1bd6728cae64a76efe654410ae17c25e7330b1c6))
+* **lib:** escape %{ in expression literals and make Fn.rawString read back verbatim ([#649](https://github.com/open-constructs/cdk-terrain/issues/649)) ([057f7d0](https://github.com/open-constructs/cdk-terrain/commit/057f7d02afbc8e48b964e6c852e056d031f30e7d))
+* **lib:** escape literal template sequences in map keys behind feature flag ([#654](https://github.com/open-constructs/cdk-terrain/issues/654)) ([4370cc4](https://github.com/open-constructs/cdk-terrain/commit/4370cc4bed96c1cfd0584da52c6d4df622d16deb))
+* **lib:** give number-list tokens a tag that does not clash with aws-cdk ([#650](https://github.com/open-constructs/cdk-terrain/issues/650)) ([da50d70](https://github.com/open-constructs/cdk-terrain/commit/da50d706b7d3356433312468fb7705839c8a1d0b))
+* **lib:** reject non-string dependsOn entries and add addDependsOn ([#651](https://github.com/open-constructs/cdk-terrain/issues/651)) ([5044737](https://github.com/open-constructs/cdk-terrain/commit/504473757bbe0a22d84b2cd06fed6b5c6c853651))
+* **lib:** write settings files in the stack file's format ([#610](https://github.com/open-constructs/cdk-terrain/issues/610)) ([c01f280](https://github.com/open-constructs/cdk-terrain/commit/c01f2805ceccb7350c0df59d3fdcbf34b5f5a3dc))
+* **provider-generator:** shorten struct names that overflow a 255-byte file name ([#655](https://github.com/open-constructs/cdk-terrain/issues/655)) ([0da5c9b](https://github.com/open-constructs/cdk-terrain/commit/0da5c9bf365e2fd9baaf4eb27418444538394b7e))
+
+
+### Miscellaneous Chores
+
+* **deps:** bump knip to 6.56.2 ([#688](https://github.com/open-constructs/cdk-terrain/issues/688)) ([4031836](https://github.com/open-constructs/cdk-terrain/commit/40318366a7ed27fd7b65aa4948bab781f9b6b5f4))
+* **gha:** cache Go modules and retry Go project setup in integration tests ([#679](https://github.com/open-constructs/cdk-terrain/issues/679)) ([bd2d529](https://github.com/open-constructs/cdk-terrain/commit/bd2d5299234a6cadde0e565c7236106d2508ac73))
+* **gha:** cache jsii-pacmak's Maven repository in CI ([#687](https://github.com/open-constructs/cdk-terrain/issues/687)) ([e7f5cef](https://github.com/open-constructs/cdk-terrain/commit/e7f5cef0676ce6b0c5875b91d75529e1cc5b3995))
+* **gha:** cache Maven downloads and retry reinstall for the Java examples ([#669](https://github.com/open-constructs/cdk-terrain/issues/669)) ([a0925d4](https://github.com/open-constructs/cdk-terrain/commit/a0925d46c435f13e217f361923d59b3809929a56))
+* **gha:** cache pnpm's verified-lockfile record ([#683](https://github.com/open-constructs/cdk-terrain/issues/683)) ([0bdecd1](https://github.com/open-constructs/cdk-terrain/commit/0bdecd1e035cbcdf3d313bc516f8536f1bfde045))
+* **gha:** keep release jobs off the Actions cache and make PR runs restore-only ([#691](https://github.com/open-constructs/cdk-terrain/issues/691)) ([8033eba](https://github.com/open-constructs/cdk-terrain/commit/8033ebabd3c4733a59e17bf47f9ee43bd26315ae))
+* **gha:** refresh the Gradle caches daily and retry synth for the Java examples ([#685](https://github.com/open-constructs/cdk-terrain/issues/685)) ([e07a58b](https://github.com/open-constructs/cdk-terrain/commit/e07a58b0441143a829600418e6590d3c45e80846))
+* **tests:** update the integration tests to use TypeScript 6 in strict mode ([#681](https://github.com/open-constructs/cdk-terrain/issues/681)) ([8ce6ceb](https://github.com/open-constructs/cdk-terrain/commit/8ce6cebefaf9414f716d31667536c12c2d35cb4b))
+* Upgrade dependencies for all ([#357](https://github.com/open-constructs/cdk-terrain/issues/357)) ([1209589](https://github.com/open-constructs/cdk-terrain/commit/1209589a85f282303b5b2e28eba9da5ff56b9ff4))
+* Upgrade dependencies for all ([#662](https://github.com/open-constructs/cdk-terrain/issues/662)) ([1008b4d](https://github.com/open-constructs/cdk-terrain/commit/1008b4d660fa026ae7000d255ea77574078e3ca9))
+
 ## [0.25.2](https://github.com/open-constructs/cdk-terrain/compare/v0.25.1...v0.25.2) (2026-11-25)
 
 

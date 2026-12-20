@@ -17,6 +17,7 @@ import {
   assertNoFunctionsGetterCollision,
   buildProviderFunctionsModel,
 } from "./models";
+import { StructRegistry } from "./struct-registry";
 import { ResourceParser } from "./resource-parser";
 import {
   ProviderFunctionsEmitter,
@@ -32,6 +33,8 @@ export interface TerraformProviderGeneratorOptions {
   readonly importExtension?: string;
   /** Project's declared targetVersions; selects the docs registry. */
   readonly targetVersions?: TerraformTargetVersions;
+  /** Struct dedup owners; the caller saves it once output is written. */
+  readonly structRegistry?: StructRegistry;
 }
 
 interface ProviderData {
@@ -129,7 +132,10 @@ export class TerraformProviderGenerator {
   ) {
     this.code.indentation = 2;
     this.importExtension = options.importExtension ?? "";
-    this.resourceParser = new ResourceParser(options.targetVersions);
+    this.resourceParser = new ResourceParser(
+      options.targetVersions,
+      options.structRegistry,
+    );
     this.resourceEmitter = new ResourceEmitter(this.code, this.importExtension);
     this.structEmitter = new StructEmitter(this.code, this.importExtension);
     this.providerFunctionsEmitter = new ProviderFunctionsEmitter(this.code);

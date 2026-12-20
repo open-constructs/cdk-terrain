@@ -10,13 +10,29 @@ import * as path from "path";
 import * as fs from "fs";
 import * as fse from "fs-extra";
 import stripAnsi from "strip-ansi";
+import { types } from "util";
+
+// The error a failed command rejects with: TestDriver.exec sets `code`, execSync sets `status`. Output is null when
+// the command's stdio was not piped.
+export type CommandError = Error & {
+  code?: number | string;
+  status?: number | null;
+  stdout: string | Buffer | null;
+  stderr: string | Buffer | null;
+};
+
+export function isCommandError(e: unknown): e is CommandError {
+  return types.isNativeError(e) && "stdout" in e && "stderr" in e;
+}
 
 function execSyncLogErrors(...args: Parameters<typeof execSync>) {
   try {
     return execSync(...args);
   } catch (e) {
-    console.log(e.stdout?.toString());
-    console.error(e.stderr?.toString());
+    if (isCommandError(e)) {
+      console.log(e.stdout?.toString());
+      console.error(e.stderr?.toString());
+    }
     throw e;
   }
 }
@@ -39,6 +55,22 @@ function killProcessTree(child: ReturnType<typeof spawn>) {
     // Process (tree) may have already exited between the timeout firing and the kill.
   }
 }
+
+// Go module downloads and checksum lookups fail now and then with transient network errors. One retry, because a slow
+// failing attempt plus a retry still has to fit in Jest's hook timeout.
+async function retryOnce<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    console.log(
+      `Retrying after failure: ${e instanceof Error ? e.message : e}`,
+    );
+    return await fn();
+  }
+}
+
+// Healthy Go setup steps take seconds, and two attempts at this timeout fit in Jest's 5 minute hook timeout.
+const GO_SETUP_ATTEMPT_TIMEOUT_MS = 2 * 60 * 1000;
 
 export function packageJsonWithDependency(name: string, version?: string) {
   return expect.objectContaining({
@@ -112,8 +144,8 @@ export class QueryableStack {
 }
 
 export class TestDriver {
-  public env: Record<string, string>;
-  public workingDirectory: string;
+  public env: Record<string, string> & { PATH: string };
+  public workingDirectory = process.cwd();
 
   constructor(
     public rootDir: string,
@@ -206,11 +238,13 @@ export class TestDriver {
         });
       });
     } catch (e) {
-      if (e.stdout) {
-        console.log(e.stdout.toString());
-      }
-      if (e.stderr) {
-        console.error(e.stderr.toString());
+      if (isCommandError(e)) {
+        if (e.stdout) {
+          console.log(e.stdout.toString());
+        }
+        if (e.stderr) {
+          console.error(e.stderr.toString());
+        }
       }
 
       throw e;
@@ -297,9 +331,16 @@ export class TestDriver {
     );
   };
 
-  init = async (template: string, additionalOptions = "") => {
+  init = async (
+    template: string,
+    additionalOptions = "",
+    timeoutMs?: number,
+  ) => {
     await this.exec(
       `cdktn init --template ${template} --project-name="typescript-test" --project-description="typescript test app" --local --enable-crash-reporting=false ${additionalOptions}`,
+      [],
+      undefined,
+      timeoutMs,
     );
   };
 
@@ -459,8 +500,15 @@ export class TestDriver {
     init?: { additionalOptions?: string };
     cb?: (workingDirectory) => void;
   }) => {
-    this.switchToTempDir();
-    await this.init("go", options?.init?.additionalOptions);
+    // init runs `go get`; a retry starts again in a fresh directory
+    await retryOnce(async () => {
+      this.switchToTempDir();
+      await this.init(
+        "go",
+        options?.init?.additionalOptions,
+        GO_SETUP_ATTEMPT_TIMEOUT_MS,
+      );
+    });
     this.copyFiles("cdktf.json");
     this.copyFile("main.go", "main.go");
 
@@ -468,7 +516,9 @@ export class TestDriver {
     options?.cb?.(this.workingDirectory);
 
     // automatically retrieves required jsii-runtime module (used in generated providers)
-    await this.exec("go mod tidy");
+    await retryOnce(() =>
+      this.exec("go mod tidy", [], undefined, GO_SETUP_ATTEMPT_TIMEOUT_MS),
+    );
   };
 
   setupRemoteTemplateProject = async (overrideUrl?: string) => {
@@ -534,6 +584,26 @@ export const onWindows = isWindows ? it : it.skip;
 export const onPosix = isPosix ? it : it.skip;
 export const onlyHcl = isHcl ? it : it.skip;
 export const onlyJson = !isHcl ? it : it.skip;
+
+/** Asserts both drivers synthesized the same stacks, ignoring where each ran. */
+export function expectSameSynth(expected: TestDriver, actual: TestDriver) {
+  const stacksOf = (d: TestDriver) =>
+    Object.keys(JSON.parse(d.manifest()).stacks);
+  const contentsOf = (d: TestDriver, stack: string) =>
+    [fs.realpathSync(d.workingDirectory), d.workingDirectory]
+      .sort((a, b) => b.length - a.length)
+      .reduce(
+        (contents, dir) => contents.split(dir).join("<workingDirectory>"),
+        d.synthesizedStackContentsRaw(stack),
+      );
+
+  const stacks = stacksOf(expected);
+  expect(stacks.length).toBeGreaterThan(0);
+  expect(stacksOf(actual)).toEqual(stacks);
+  for (const stack of stacks) {
+    expect(contentsOf(actual, stack)).toEqual(contentsOf(expected, stack));
+  }
+}
 
 export const onWindowsWithHcl = isWindows && isHcl ? it : it.skip;
 export const onPosixWithHcl = isPosix && isHcl ? it : it.skip;

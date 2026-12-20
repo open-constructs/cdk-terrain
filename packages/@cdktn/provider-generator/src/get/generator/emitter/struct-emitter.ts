@@ -7,7 +7,23 @@ import { downcaseFirst } from "../../../util";
 import * as path from "path";
 import { STRUCT_SHARDING_THRESHOLD } from "../models/resource-model";
 import { AttributeModel } from "../models/attribute-model";
+import { structTypeModelOf } from "../models/attribute-type-model";
 import { sanitizedComment } from "../sanitized-comments";
+
+function mapperOutputReference(struct: Struct): string {
+  return struct.isSingleItem && !struct.isProvider
+    ? `${struct.outputReferenceName} | `
+    : "";
+}
+
+function sharedMapperImports(winner: Struct): string[] {
+  const ref = mapperOutputReference(winner);
+  return [
+    winner.mapperName,
+    winner.hclMapperName,
+    ...(ref ? [winner.outputReferenceName] : []),
+  ];
+}
 
 export class StructEmitter {
   attributesEmitter: AttributesEmitter;
@@ -77,7 +93,18 @@ export class StructEmitter {
     }
     this.code.closeBlock();
 
-    if (!(struct instanceof ConfigStruct)) {
+    if (struct.sharesWith) {
+      this.emitSharedMapper(
+        struct,
+        struct.mapperName,
+        struct.sharesWith.mapperName,
+      );
+      this.emitSharedMapper(
+        struct,
+        struct.hclMapperName,
+        struct.sharesWith.hclMapperName,
+      );
+    } else if (!(struct instanceof ConfigStruct)) {
       this.emitToTerraformFunction(struct);
       this.emitToHclTerraformFunction(struct);
     }
@@ -91,7 +118,7 @@ export class StructEmitter {
         // We use the interface here for the configuration / inputs of a resource / nested block
         this.emitInterface(resource, struct);
         // And we use the class for the attributes / outputs of a resource / nested block
-        if (!struct.isProvider) {
+        if (!struct.isProvider && !struct.interfaceOnly) {
           this.emitClass(struct);
         }
       }
@@ -142,22 +169,30 @@ export class StructEmitter {
 
       // find all structs that need to be imported in this file
       structs.forEach((struct) => {
+        const winner = struct.sharesWith;
+        if (winner && structImports[winner.name] !== structFilename) {
+          (structsToImport[structImports[winner.name]] ??= []).push(
+            ...sharedMapperImports(winner),
+          );
+        }
         struct.attributes.forEach((att) => {
-          const structTypeName = att.type.struct?.name;
-          const fileToImport = structImports[structTypeName ?? ""];
+          const attTypeStruct = att.type.struct;
+          if (!attTypeStruct) return;
+          // With compatible dedup the declared input type and the shared
+          // machinery can live in different shard files.
+          const declared =
+            structTypeModelOf(att.type)?.declaredStruct ?? attTypeStruct;
+          const attReferences = struct.interfaceOnly
+            ? att.isAssignable
+              ? [declared.name]
+              : []
+            : (att.getReferencedTypes(struct instanceof ConfigStruct) ?? []);
 
-          if (fileToImport && fileToImport !== structFilename) {
-            const attTypeStruct = att.type.struct;
-            if (!attTypeStruct)
-              throw new Error(`${structTypeName} is not a struct`);
-
-            structsToImport[fileToImport] ??= [];
-
-            const attReferences = att.getReferencedTypes(
-              struct instanceof ConfigStruct,
-            );
-            if (attReferences) {
-              structsToImport[fileToImport].push(...attReferences);
+          for (const ref of attReferences) {
+            const owner = ref === declared.name ? declared : attTypeStruct;
+            const fileToImport = structImports[owner.name];
+            if (fileToImport && fileToImport !== structFilename) {
+              (structsToImport[fileToImport] ??= []).push(ref);
             }
           }
         });
@@ -170,7 +205,19 @@ export class StructEmitter {
 
       this.code.openFile(namespacedFilePath);
       // the structs only makes use of cdktn not constructs
-      this.code.line(`import * as cdktn from 'cdktn';`);
+      // (a shard of plain interfaces may not use it, and jsii rejects unused imports)
+      if (
+        structs.some(
+          (s) =>
+            !s.interfaceOnly ||
+            !s.isClass || // its mappers take cdktn.IResolvable
+            s.assignableAttributes.some((a) =>
+              a.typeDefinition.includes("cdktn."),
+            ),
+        )
+      ) {
+        this.code.line(`import * as cdktn from 'cdktn';`);
+      }
       Object.entries(structsToImport).forEach(([fileToImport, structs]) => {
         const target = path.basename(fileToImport, ".ts");
         this.code.line(
@@ -185,7 +232,7 @@ export class StructEmitter {
           // We use the interface here for the configuration / inputs of a resource / nested block
           this.emitInterface(resource, struct);
           // And we use the class for the attributes / outputs of a resource / nested block
-          if (!struct.isProvider) {
+          if (!struct.isProvider && !struct.interfaceOnly) {
             this.emitClass(struct);
           }
         }
@@ -614,14 +661,22 @@ export class StructEmitter {
     this.code.closeBlock();
   }
 
+  // A single item's own OutputReference is gone; its getter returns the winner's.
+  private emitSharedMapper(struct: Struct, name: string, target: string) {
+    this.code.line();
+    this.code.openBlock(
+      `export function ${name}(struct?: ${mapperOutputReference(struct.sharesWith!)}${struct.name}${!struct.isClass ? " | cdktn.IResolvable" : ""}): any`,
+    );
+    this.code.line(`return ${target}(struct);`);
+    this.code.closeBlock();
+  }
+
   private emitToHclTerraformFunction(struct: Struct) {
     this.code.line();
     this.code.openBlock(
-      `export function ${downcaseFirst(struct.name)}ToHclTerraform(struct?: ${
-        struct.isSingleItem && !struct.isProvider
-          ? `${struct.name}OutputReference | `
-          : ""
-      }${struct.name}${!struct.isClass ? " | cdktn.IResolvable" : ""}): any`,
+      `export function ${downcaseFirst(struct.name)}ToHclTerraform(struct?: ${mapperOutputReference(
+        struct,
+      )}${struct.name}${!struct.isClass ? " | cdktn.IResolvable" : ""}): any`,
     );
     this.code.line(
       `if (!cdktn.canInspect(struct) || cdktn.Tokenization.isResolvable(struct)) { return struct; }`,
@@ -657,11 +712,9 @@ export class StructEmitter {
   private emitToTerraformFunction(struct: Struct) {
     this.code.line();
     this.code.openBlock(
-      `export function ${downcaseFirst(struct.name)}ToTerraform(struct?: ${
-        struct.isSingleItem && !struct.isProvider
-          ? `${struct.name}OutputReference | `
-          : ""
-      }${struct.name}${!struct.isClass ? " | cdktn.IResolvable" : ""}): any`,
+      `export function ${downcaseFirst(struct.name)}ToTerraform(struct?: ${mapperOutputReference(
+        struct,
+      )}${struct.name}${!struct.isClass ? " | cdktn.IResolvable" : ""}): any`,
     );
     this.code.line(
       `if (!cdktn.canInspect(struct) || cdktn.Tokenization.isResolvable(struct)) { return struct; }`,

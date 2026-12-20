@@ -52,7 +52,7 @@
   },
   "devDependencies": {
     "@types/fs-extra": "11.0.4",
-    "@types/node": "22.20.7",
+    "@types/node": "22.20.8",
     "typescript": "~6.0.3"
   }
 }

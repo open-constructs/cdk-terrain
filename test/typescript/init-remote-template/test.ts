@@ -1,6 +1,6 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
-import { TestDriver } from "../../test-helper";
+import { TestDriver, isCommandError } from "../../test-helper";
 import { TemplateServer } from "../../template-server";
 import * as path from "path";
 import { promises as fs } from "fs";
@@ -89,6 +89,7 @@ describe("remote templates", () => {
       await driver.setupRemoteTemplateProject("invalid_url");
       fail("Expected init to throw an error");
     } catch (e) {
+      if (!isCommandError(e)) throw e;
       expect(e.stderr).toContain(
         "Could not download template: the supplied url is invalid",
       );

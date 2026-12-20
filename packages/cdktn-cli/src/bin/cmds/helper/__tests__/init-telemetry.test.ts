@@ -18,7 +18,6 @@ jest.mock("@sentry/node", () => ({
   addBreadcrumb: jest.fn(),
   metrics: { count: jest.fn(), distribution: jest.fn() },
 }));
-jest.mock("ci-info", () => ({ isCI: false, name: null }));
 
 const mockInitLib = jest.fn();
 jest.mock("@cdktn/cli-core", () => ({

@@ -4,6 +4,7 @@ import stripAnsi from "strip-ansi";
 import {
   Errors,
   exec,
+  isMissingTerraformBinary,
   logger,
   readCDKTFVersion,
   terraformBinaryName,
@@ -479,13 +480,17 @@ export class TerraformCli implements Terraform {
           env: process.env,
           signal: this.abortSignal,
           noColor: true,
+          logStderrAsDebug: true,
         },
         this.onStdout("version"),
         this.onStderr("version"),
       );
-    } catch {
+    } catch (e) {
+      // kept as is, so callers can tell a missing binary apart
+      if (isMissingTerraformBinary(e)) throw e;
       throw new Error(
         "Terraform CLI not present - Please install a current version https://learn.hashicorp.com/terraform/getting-started/install.html",
+        { cause: e },
       );
     }
   }

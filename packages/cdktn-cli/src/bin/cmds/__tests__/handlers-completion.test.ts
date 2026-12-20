@@ -58,7 +58,6 @@ jest.mock("@cdktn/hcl2cdk", () => ({
   ...jest.requireActual("@cdktn/hcl2cdk"),
   convert: (...args: unknown[]) => mockConvertLib(...args),
 }));
-jest.mock("ci-info", () => ({ isCI: false, name: null }));
 
 const mockProviderAddLib = jest.fn();
 const mockInitLib = jest.fn();

@@ -34,8 +34,6 @@ jest.mock("../helper/init", () => ({
   runInit: (...args: unknown[]) => mockRunInit(...args),
 }));
 
-jest.mock("ci-info", () => ({ isCI: false, name: null }));
-
 import { init, synth, watch } from "../handlers";
 
 describe("usage guards that run after reporting is initialized", () => {

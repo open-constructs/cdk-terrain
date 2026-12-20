@@ -18,6 +18,9 @@ concurrency:
         || format('pr-{0}', github.event.pull_request.number || github.run_id) }}
   cancel-in-progress: true
 
+# Restore-only: only pushes to main save caches (#690)
+cache-mode: read
+
 jobs:
   ci_label_filter:
     name: "CI Label Filter"

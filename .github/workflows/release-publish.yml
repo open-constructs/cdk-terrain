@@ -39,6 +39,9 @@ on:
       CDKTN_MAINTAINERS_APP_PRIVATE_KEY:
         required: true
 
+# Publishing jobs never restore or save caches (#487, #690)
+cache-mode: none
+
 jobs:
   release_npm:
     name: Release to NPM (${{ inputs.channel }})

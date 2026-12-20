@@ -80,22 +80,37 @@ function repoint(
   attributes: AttributeModel[],
   canonical: Map<Struct, Struct>,
   seen: Set<Struct>,
+  compatible: boolean,
 ): void {
   for (const attr of attributes) {
     const holder = structTypeModelOf(attr.type);
     if (!holder) continue;
     // every emitted name derives from `struct`
     const target = canonical.get(holder.struct);
-    if (target) holder.struct = target;
+    if (target && target !== holder.struct) {
+      // compat keeps the original as the input type callers name
+      if (compatible) holder.declaredStruct ??= holder.struct;
+      holder.struct = target;
+    }
     const struct = holder.struct;
     if (seen.has(struct)) continue;
     seen.add(struct);
-    repoint(struct.attributes, canonical, seen);
+    repoint(struct.attributes, canonical, seen, compatible);
   }
 }
 
-/** @returns structs that are no longer referenced. */
-export function deduplicateStructs(attributes: AttributeModel[]): Set<Struct> {
+/** Owner names kept across runs; see StructRegistry. */
+export interface StructOwners {
+  has(name: string): boolean;
+  add(name: string): void;
+}
+
+/** @returns each struct that is no longer referenced, mapped to its winner. */
+export function deduplicateStructs(
+  attributes: AttributeModel[],
+  compatible = false,
+  owners?: StructOwners,
+): Map<Struct, Struct> {
   const all = new Set<Struct>();
   collect(attributes, all);
 
@@ -108,23 +123,29 @@ export function deduplicateStructs(attributes: AttributeModel[]): Set<Struct> {
   }
 
   const canonical = new Map<Struct, Struct>();
-  const removed = new Set<Struct>();
+  const removed = new Map<Struct, Struct>();
   for (const bucket of bySignature.values()) {
     if (bucket.length < 2) continue;
-    // PLACEHOLDER NAMING: shortest name, lexicographic tie-break. Not stable
-    // across provider releases; the shape -> name registry is the fix.
-    const winner = [...bucket].sort(
+    const sorted = [...bucket].sort(
       // code-unit order: localeCompare follows the runtime locale
       (a, b) =>
         a.name.length - b.name.length ||
         (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
-    )[0];
+    );
+    // Registered owners keep their classes, so a release never takes them
+    // away; a group with none elects its shortest name.
+    const listed = owners ? sorted.filter((s) => owners.has(s.name)) : [];
+    const kept = listed.length > 0 ? listed : sorted.slice(0, 1);
     for (const struct of bucket) {
-      canonical.set(struct, winner);
-      if (struct !== winner) removed.add(struct);
+      const target = kept.includes(struct) ? struct : kept[0];
+      canonical.set(struct, target);
+      if (target !== struct) removed.set(struct, target);
     }
   }
+  if (owners) {
+    for (const struct of all) if (!removed.has(struct)) owners.add(struct.name);
+  }
 
-  repoint(attributes, canonical, new Set());
+  repoint(attributes, canonical, new Set(), compatible);
   return removed;
 }
