@@ -154,6 +154,7 @@ interface SharedBuild {
  */
 const sharedBuildsByRoot = new WeakMap<IConstruct, Map<string, SharedBuild>>();
 
+/** The shared-build registry scoped to a construct-tree root. */
 function sharedBuildsFor(root: IConstruct): Map<string, SharedBuild> {
   let builds = sharedBuildsByRoot.get(root);
   if (!builds) {
