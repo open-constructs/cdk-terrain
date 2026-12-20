@@ -153,7 +153,7 @@ interface SharedBuild {
  * the same bundlerKey, source, ignore settings, `extraHash` and packaging run
  * a keyed bundler once. An entry for an asset that never stages stays until
  * the root is collected. Scoped to the root for the same reason as
- * {@link hashCachesByRoot}; nothing outlives one synth.
+ * {@link hashCachesByRoot}.
  */
 const sharedBuildsByRoot = new WeakMap<IConstruct, Map<string, SharedBuild>>();
 
@@ -343,9 +343,8 @@ export class AssetStaging extends Construct implements IAsset {
 
   /**
    * Set once `stage()` has run, or once the eager build is discarded in favor
-   * of a copy, so a second call cannot rebuild. An eager
-   * `OUTPUT` build is captured at construction and consumed by the first
-   * `stage()`; without this guard a second call would fall through to the
+   * of a copy, so a second call cannot rebuild. An eager `OUTPUT` build is
+   * captured at construction and consumed by the first `stage()`; without this guard a second call would fall through to the
    * deferred build path and stage bytes that no longer match the hash.
    */
   private staged = false;
@@ -556,8 +555,8 @@ export class AssetStaging extends Construct implements IAsset {
    * The output is stashed for `stage()` to reuse, so the build is not
    * repeated, and a keyed bundler's build is shared with every asset of this
    * synth that has the same build key (see {@link sharedBuildKey}). It is
-   * hashed verbatim: `exclude` filters the source a bundler
-   * reads, not the artifact it produces.
+   * hashed verbatim: `exclude` filters the source a bundler reads, not the
+   * artifact it produces.
    */
   private hashOutput(
     canonical: boolean,
@@ -603,9 +602,10 @@ export class AssetStaging extends Construct implements IAsset {
       this.eagerBuild = build;
       return baseHash;
     } catch (e) {
-      // The build or its hash failed before `eagerBuild` was set, so stage() can never
-      // reach this scratch to clean it. Reclaim it now rather than leaving a
-      // potentially large tree (node_modules, build caches) to the exit sweep.
+      // The build or its hash failed before `eagerBuild` was set, so stage()
+      // can never reach this scratch to clean it. Reclaim it now rather than
+      // leaving a potentially large tree (node_modules, build caches) to the
+      // exit sweep.
       this.cleanupScratch(scratch);
       throw e;
     }
@@ -619,8 +619,8 @@ export class AssetStaging extends Construct implements IAsset {
    * `cacheKey` can state that equal inputs give equal builds. The key covers
    * what moves the build or how its result is validated and hashed: bundler,
    * source, ignore settings (and whether the bundler reads a filtered copy),
-   * hash scheme, `archive` hashing, file name,
-   * packaging shape and `extraHash`. The stack salt is not in it; each asset
+   * hash scheme, `archive` hashing, file name, packaging shape and
+   * `extraHash`. The stack salt is not in it; each asset
    * folds it into its own final hash. A bundler that is not shared by key (see
    * `sharesByKey`) never has a key.
    */
