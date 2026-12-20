@@ -41,7 +41,9 @@ export const FAIL_ON_CONSTRUCTS_OUTSIDE_OF_STACKS =
  * path relative to that root before hashing, so the hash does not depend on
  * checkout location. This also normalizes a Windows junction's absolute
  * target and `\`-separated link text to the same relative form as POSIX
- * symlinks. Renames, entry-boundary shifts, mode changes, empty-directory
+ * symlinks. Regular-file permission bits still come from the filesystem,
+ * so a Windows checkout or a different umask can hash differently from a
+ * POSIX one. Renames, entry-boundary shifts, mode changes, empty-directory
  * changes, and file-vs-symlink swaps all change the hash.
  *
  * When disabled, the legacy content-concatenation hash is kept for

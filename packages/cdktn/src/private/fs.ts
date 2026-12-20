@@ -19,8 +19,8 @@ const S_IFREG = 0o100000;
 const PERM_MASK = 0o7777;
 // Symlink permission bits carry no meaning on access and are not tracked by
 // Git, yet lstat reports different values across OSes (Linux always 777,
-// macOS 777 & ~umask, typically 755). Pinning to 777 keeps Linux hashes
-// unchanged and makes canonical hashes and zip bytes match across OSes.
+// macOS 777 & ~umask, typically 755, Windows 666). Pinning to 777 keeps Linux
+// hashes unchanged and makes symlink entries match across OSes.
 const SYMLINK_PERM = 0o777;
 // "version made by" host byte; unzip only honors unix mode attrs when set
 const ZIP_OS_UNIX = 3;
