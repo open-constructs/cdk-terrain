@@ -529,7 +529,8 @@ export class BundlerKey {
  *
  * The chain's `bundlerKey` folds in *every* leg's key, so identity is the same
  * regardless of which leg ends up running — a build that could have gone local
- * or Docker is one asset, not two.
+ * or Docker is one asset, not two. If any leg has no `bundlerKey`, the chain
+ * has none and is never shared across instances.
  *
  * This makes the legs interchangeable only if they produce equivalent output.
  * Under `SOURCE` hashing they must: a machine with a host tool and one without
@@ -553,12 +554,14 @@ export class ChainBundler implements IAssetBundler {
     if (bundlers.length === 0) {
       throw chainBundlerRequiresAtLeastOneBundler();
     }
-    // Fold in every leg's key so which leg runs cannot change identity. A leg
-    // without a key contributes an empty part, still distinguishing "two legs"
-    // from "one leg" positionally.
-    const keys = bundlers.map((b) => b.bundlerKey ?? "");
-    this.bundlerKey = keys.some((k) => k !== "")
-      ? BundlerKey.of("chain", ...keys).toString()
+    // Fold in every leg's key so which leg runs cannot change identity. If any
+    // leg has no key, the chain has none either: a keyless leg's output cannot
+    // be trusted to match another chain's, and when the keyed leg declines the
+    // keyless one is what runs, so a partial key would let different builds
+    // share one artifact.
+    const keys = bundlers.map((b) => b.bundlerKey);
+    this.bundlerKey = keys.every((k) => k !== undefined && k !== "")
+      ? BundlerKey.of("chain", ...(keys as string[])).toString()
       : undefined;
 
     // The staged file name is fixed at construction, before any leg runs, so

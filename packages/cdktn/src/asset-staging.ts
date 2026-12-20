@@ -497,8 +497,9 @@ export class AssetStaging extends Construct implements IAsset {
   }
 
   /**
-   * Drop the eager `OUTPUT` build and its scratch directory, for an asset whose
-   * artifact is copied from an earlier one instead of staged.
+   * Release this asset's hold on the eager `OUTPUT` build, for an asset whose
+   * artifact is copied from an earlier one instead of staged. The build may be
+   * shared; the last release removes its scratch directory.
    *
    * @internal
    */
@@ -792,7 +793,8 @@ export class AssetStaging extends Construct implements IAsset {
     }
 
     // `OUTPUT` hashing already built the artifact in the constructor; package
-    // that exact result and clean up its scratch, rather than building twice.
+    // that exact result and release this asset's hold on it (the last release
+    // removes the scratch), rather than building twice.
     if (this.eagerBuild) {
       try {
         this.packBundlerOutput(this.eagerBuild.produced, targetPath);

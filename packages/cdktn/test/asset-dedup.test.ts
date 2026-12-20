@@ -12,6 +12,7 @@ import {
   AssetHashType,
   AssetType,
   BundleResult,
+  ChainBundler,
   IIgnoreStrategy,
   Testing,
   TerraformAsset,
@@ -423,6 +424,31 @@ describe("identical TerraformAssets in one synth", () => {
           expect(asset.assetHash).toBe(assets[0].assetHash);
         }
         expectAllIdentical(assets);
+        expect(fs.readdirSync(scratchRoot)).toEqual([]);
+      });
+
+      test("chains whose keyed leg declines and keyless legs differ stage different bytes", () => {
+        const app = newApp();
+        const declined = {
+          bundlerKey: "docker::abc",
+          bundle: () => BundleResult.declined(),
+        };
+        const legs = [
+          countingBundler({ content: "built-A" }),
+          countingBundler({ content: "built-B" }),
+        ];
+        const bundlers = legs.map((leg) => ChainBundler.of(declined, leg));
+        const assets = outputAssets(
+          new TerraformStack(app, "s"),
+          bundlers as any,
+          () => ({ type: AssetType.DIRECTORY }),
+        );
+        app.synth();
+
+        expect(bundlers[0].bundlerKey).toBeUndefined();
+        expect(legs.map((l) => l.runs)).toEqual([1, 1]);
+        expect(read(assets[0])).toBe("built-A");
+        expect(read(assets[1])).toBe("built-B");
         expect(fs.readdirSync(scratchRoot)).toEqual([]);
       });
 
