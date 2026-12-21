@@ -70,7 +70,7 @@
   },
   "peerDependencies": {
     "cdktn": "workspace:*",
-    "jsii": "~6.0.28",
+    "jsii": "~7.1.1",
     "jsii-pacmak": "1.144.0"
   },
   "lint-staged": {

@@ -97,7 +97,7 @@
         "@types/node": "22.20.8",
         "@types/semver": "7.8.0",
         "constructs": "10.6.0",
-        "jsii": "~6.0.28",
+        "jsii": "~7.1.1",
         "jsii-pacmak": "1.144.0",
         "typescript": "~6.0.3"
     },
