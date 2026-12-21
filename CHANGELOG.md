@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.4](https://github.com/open-constructs/cdk-terrain/compare/v0.25.3...v0.25.4) (2026-12-21)
+
+
+### Miscellaneous Chores
+
+* npm-check-updates && pnpm update ([#435](https://github.com/open-constructs/cdk-terrain/issues/435)) ([d06bb31](https://github.com/open-constructs/cdk-terrain/commit/d06bb311e29e84afb95fa0dcdf3a0c0b4d106f01))
+
 ## [0.25.3](https://github.com/open-constructs/cdk-terrain/compare/v0.25.2...v0.25.3) (2026-12-19)
 
 
