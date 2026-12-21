@@ -32,18 +32,19 @@ export const FAIL_ON_CONSTRUCTS_OUTSIDE_OF_STACKS =
 /**
  * When enabled, TerraformAsset and TerraformModuleAsset compute asset hashes
  * with a canonical entry-framed scheme modeled on git trees and Nix NAR:
- * every entry contributes its type, permission mask (for files and
- * symlinks — the bits archiveSync preserves in zip external attributes),
+ * every entry contributes its type, permission mask (for regular files;
+ * symlinks use a constant `777` mode in both the hash and zip external
+ * attributes, since link permission bits vary by OS and carry no meaning),
  * relative path, payload size, and payload, in sorted order, and
  * directories — including empty ones — contribute explicit records. A
  * symlink's target that resolves inside the asset root is resolved to a
  * path relative to that root before hashing, so the hash does not depend on
- * checkout location. Within one operating system this also normalizes a
- * Windows junction's absolute target and `\`-separated link text to the
- * same relative form — it does not promise identical hashes across
- * operating systems, since link modes differ by OS. Renames,
- * entry-boundary shifts, mode changes, empty-directory changes, and
- * file-vs-symlink swaps all change the hash.
+ * checkout location. This also normalizes a Windows junction's absolute
+ * target and `\`-separated link text to the same relative form as POSIX
+ * symlinks. Regular-file permission bits still come from the filesystem,
+ * so a Windows checkout or a different umask can hash differently from a
+ * POSIX one. Renames, entry-boundary shifts, mode changes, empty-directory
+ * changes, and file-vs-symlink swaps all change the hash.
  *
  * When disabled, the legacy content-concatenation hash is kept for
  * compatibility: trees without symlinks hash byte-identically to earlier
