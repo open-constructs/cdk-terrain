@@ -35,9 +35,9 @@
   ],
   "license": "MPL-2.0",
   "dependencies": {
-    "@babel/generator": "^7.29.19",
+    "@babel/generator": "^7.29.21",
     "@babel/template": "^7.29.17",
-    "@babel/types": "^7.29.18",
+    "@babel/types": "^7.29.20",
     "@cdktn/commons": "workspace:*",
     "@cdktn/hcl2json": "workspace:*",
     "@cdktn/provider-generator": "workspace:*",
