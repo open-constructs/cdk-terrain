@@ -20,8 +20,8 @@ env:
 cache-mode: read
 
 jobs:
-  upgradeRoot:
-    name: Pnpm Upgrade Root
+  upgrade:
+    name: Pnpm Upgrade
     # Only run on the canonical repo
     if: github.repository == 'open-constructs/cdk-terrain'
     permissions:
@@ -52,12 +52,18 @@ jobs:
         run: |-
           echo "list=$(pnpm exec nx show projects --json | jq -r 'join(",")')" >> $GITHUB_OUTPUT
       - name: Run "ncu -u"
+        shell: bash
         run: |-
-          # Upgrade dependencies at repository root
-          ncu --upgrade --filter=@types/node,@types/fs-extra --target=minor --packageManager pnpm --dep prod,dev,optional,peer --no-deprecated --cooldown 25h
-          ncu --upgrade --filter=typescript --target=patch --packageManager pnpm --dep prod,dev,optional,peer --no-deprecated --cooldown 25h
-          ncu --upgrade --reject=@types/node,@types/fs-extra,constructs,typescript,@types/prettier --target=minor \
-            --packageManager pnpm --dep prod,dev,optional,peer --no-deprecated --cooldown 25h
+          scope=(--root
+            --workspace cdktn-cli --workspace @cdktn/cli-core --workspace cdktn
+            --workspace @cdktn/hcl2cdk --workspace @cdktn/hcl2json --workspace @cdktn/provider-schema
+            --workspace @cdktn/provider-generator --workspace @cdktn/commons)
+          opts=(--packageManager pnpm --dep prod,dev,optional,peer --no-deprecated --cooldown 25h)
+
+          ncu --upgrade "${scope[@]}" --filter=@types/node,@types/fs-extra --target=minor "${opts[@]}"
+          ncu --upgrade "${scope[@]}" --filter=typescript --target=patch "${opts[@]}"
+          ncu --upgrade "${scope[@]}" --target=minor "${opts[@]}" \
+            --reject='@types/node,@types/fs-extra,@types/prettier,constructs,typescript,graphology-types,jsii,jsii-pacmak,jsii-rosetta,jsii-docgen,codemaker,${{ steps.list-packages.outputs.list }}'
 
       # Refresh the lockfile after the ncu edits above (necessary for "pnpm update" to run)
       # strictDepBuilds is relaxed so an unapproved dep build does not kill the PR (see #399)
@@ -76,9 +82,9 @@ jobs:
           name: upgrade.patch
           path: ./upgrade.patch
 
-  prRoot:
-    name: Create Pull Request Root
-    needs: upgradeRoot
+  pr:
+    name: Create Pull Request
+    needs: upgrade
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -115,6 +121,7 @@ jobs:
         run: echo "id=$(gh api "/users/${{ steps.app-token.outputs.app-slug }}[bot]" --jq .id)" >> "$GITHUB_OUTPUT"
 
       - name: Make Pull Request
+        id: pr
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         with:
           # Git commit details
@@ -132,140 +139,12 @@ jobs:
           author: ${{ steps.app-token.outputs.app-slug }}[bot] <${{ steps.get_user_id.outputs.id }}+${{ steps.app-token.outputs.app-slug }}[bot]@users.noreply.github.com>
           committer: ${{ steps.app-token.outputs.app-slug }}[bot] <${{ steps.get_user_id.outputs.id }}+${{ steps.app-token.outputs.app-slug }}[bot]@users.noreply.github.com>
 
-  upgradePackage:
-    name: Pnpm Upgrade Package
-    # Only run on the canonical repo
-    if: github.repository == 'open-constructs/cdk-terrain'
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/open-constructs/jsii-terraform@sha256:62c00a313a1c9457c0d8d3b6ee86c77d241c2d18c4cc1f9b9015836d6d6a98c8
-    strategy:
-      fail-fast: false
-      matrix:
-        pr: [
-            { name: "cli", packages: ["cdktn-cli", "@cdktn/cli-core"] },
-            # A dumb hack to make the resulting expansion expression work since { cdktn }
-            # searches for the literal string, whereas { cdktn, cdktn } searches for either cdktn or cdktn
-            { name: "lib", packages: ["cdktn", "cdktn"] },
-            {
-              name: "util",
-              packages:
-                [
-                  "@cdktn/hcl2cdk",
-                  "@cdktn/hcl2json",
-                  "@cdktn/provider-schema",
-                  "@cdktn/provider-generator",
-                  "@cdktn/commons",
-                ],
-            },
-            # Sometimes we are very lucky and all packages can be updated in one go
-            # We should take the chance and spare us some rebases
-            {
-              name: "all",
-              packages:
-                [
-                  "cdktn-cli",
-                  "@cdktn/cli-core",
-                  "cdktn",
-                  "@cdktn/hcl2cdk",
-                  "@cdktn/hcl2json",
-                  "@cdktn/provider-schema",
-                  "@cdktn/provider-generator",
-                  "@cdktn/commons",
-                ],
-            },
-          ]
-    steps:
-      - name: Check Out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: ensure correct user
-        run: chown -R root /__w/cdk-terrain
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .nvmrc
-      - name: Setup corepack-managed pnpm
-        uses: ./.github/actions/setup-corepack-pnpm
-      - name: Install Tools
-        run: |-
-          npm -g install npm-check-updates@22.2.9
-      # Install first so `nx` is available for the package listing below.
-      - name: Run "pnpm install"
-        run: pnpm install --prefer-offline
-      - name: List Mono-Repo Packages
-        id: list-packages
-        # These need to be ignored from the `ncu` runs!
-        run: |-
-          echo "list=$(pnpm exec nx show projects --json | jq -r 'join(",")')" >> $GITHUB_OUTPUT
-      - name: Run "ncu -u"
-        shell: bash
-        env:
-          NCU_WORKSPACES: ${{ join(matrix.pr.packages, ' ') }}
-        run: |-
-          read -ra workspaces <<< "$NCU_WORKSPACES"
-          workspace_args=()
-          for workspace in "${workspaces[@]}"; do
-            workspace_args+=(--workspace "$workspace")
-          done
-
-          ncu --upgrade "${workspace_args[@]}" --no-root \
-            --filter=@types/node,@types/fs-extra --target=minor \
-            --packageManager pnpm --dep prod,dev,optional,peer --no-deprecated --cooldown 25h
-
-          ncu --upgrade "${workspace_args[@]}" --no-root \
-            --filter=typescript --target=patch \
-            --packageManager pnpm --dep prod,dev,optional,peer --no-deprecated --cooldown 25h
-
-          ncu --upgrade "${workspace_args[@]}" --no-root \
-            --reject='@types/node,@types/fs-extra,constructs,typescript,graphology-types,jsii,jsii-pacmak,jsii-rosetta,jsii-docgen,codemaker,${{ steps.list-packages.outputs.list }}' \
-            --target=minor \
-            --packageManager pnpm --dep prod,dev,optional,peer --no-deprecated --cooldown 25h
-
-      # Refresh the lockfile after the ncu edits above (necessary for "pnpm update" to run)
-      # strictDepBuilds is relaxed so an unapproved dep build does not kill the PR (see #399)
-      - name: Run "pnpm install"
-        run: pnpm install --prefer-offline --no-frozen-lockfile --config.strictDepBuilds=false
-
-      - name: Mint CDKTN maintainers App token
-        id: app-token
-        # Pin maintained by Dependabot (github-actions). See .github/dependabot.yml
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          app-id: ${{ secrets.CDKTN_MAINTAINERS_APP_ID }}
-          private-key: ${{ secrets.CDKTN_MAINTAINERS_APP_PRIVATE_KEY }}
-          permission-contents: write # is needed to create/update the automation branch.
-          permission-pull-requests: write # covers creating/updating the PR, labels, and review requests.
-          permission-members: read # limits organization access to the team lookup already being requested for cdktn-maintainers.
-
-      - name: Get GitHub App User ID
-        id: get_user_id
+      - name: Enable auto-merge
+        if: steps.pr.outputs.pull-request-number != ''
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: echo "id=$(gh api "/users/${{ steps.app-token.outputs.app-slug }}[bot]" --jq .id)" >> "$GITHUB_OUTPUT"
-
-      - name: Make Pull Request
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
-        with:
-          # Git commit details
-          branch: automation/pnpm-upgrade-${{ matrix.pr.name }}
-          commit-message: |-
-            chore: Upgrade dependencies for ${{matrix.pr.name}}
-            Ran npm-check-updates and pnpm update to keep the `pnpm-lock.yaml` file up-to-date.
-          # Pull Request details
-          title: "chore: Upgrade dependencies for ${{matrix.pr.name}}"
-          body: |-
-            Ran npm-check-updates and pnpm update to keep the `pnpm-lock.yaml` file up-to-date.
-            This PR touches the following packages:
-
-            ${{ join(matrix.pr.packages, '\n -')}}
-
-          labels: dependencies,auto-approve
-          team-reviewers: cdktn-maintainers
-          token: ${{ steps.app-token.outputs.token }}
-          author: ${{ steps.app-token.outputs.app-slug }}[bot] <${{ steps.get_user_id.outputs.id }}+${{ steps.app-token.outputs.app-slug }}[bot]@users.noreply.github.com>
-          committer: ${{ steps.app-token.outputs.app-slug }}[bot] <${{ steps.get_user_id.outputs.id }}+${{ steps.app-token.outputs.app-slug }}[bot]@users.noreply.github.com>
+        run: gh pr merge --auto --squash --repo "$GITHUB_REPOSITORY" "${{ steps.pr.outputs.pull-request-number }}"
 
   upgradeJSII:
     name: Pnpm Upgrade JSII
@@ -302,9 +181,14 @@ jobs:
         run: |-
           # Upgrade all the packages
           ncu --upgrade --workspaces --root \
-            --filter='jsii,jsii-pacmak,jsii-rosetta,jsii-docgen,codemaker,constructs' \
+            --filter='jsii,jsii-pacmak,jsii-rosetta,jsii-docgen,codemaker' \
             --target=minor \
             --packageManager pnpm --dep prod,dev,optional,peer --no-deprecated --cooldown 25h
+          # No peer: ncu bumps one entry per name, so the peer range would win over the devDependency
+          ncu --upgrade --workspaces --root \
+            --filter=constructs \
+            --target=minor \
+            --packageManager pnpm --dep prod,dev,optional --no-deprecated --cooldown 25h
       # Refresh the lockfile after the ncu edits above (necessary for "pnpm update" to run)
       # strictDepBuilds is relaxed so an unapproved dep build does not kill the PR (see #399)
       - name: Run "pnpm install"
@@ -328,6 +212,7 @@ jobs:
         run: echo "id=$(gh api "/users/${{ steps.app-token.outputs.app-slug }}[bot]" --jq .id)" >> "$GITHUB_OUTPUT"
 
       - name: Make Pull Request
+        id: pr
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         with:
           # Git commit details
@@ -346,3 +231,10 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           author: ${{ steps.app-token.outputs.app-slug }}[bot] <${{ steps.get_user_id.outputs.id }}+${{ steps.app-token.outputs.app-slug }}[bot]@users.noreply.github.com>
           committer: ${{ steps.app-token.outputs.app-slug }}[bot] <${{ steps.get_user_id.outputs.id }}+${{ steps.app-token.outputs.app-slug }}[bot]@users.noreply.github.com>
+
+      - name: Enable auto-merge
+        if: steps.pr.outputs.pull-request-number != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh pr merge --auto --squash --repo "$GITHUB_REPOSITORY" "${{ steps.pr.outputs.pull-request-number }}"
