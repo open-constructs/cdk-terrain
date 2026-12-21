@@ -97,8 +97,8 @@
         "@types/node": "22.20.8",
         "@types/semver": "7.8.0",
         "constructs": "10.6.0",
-        "jsii": "~6.0.0",
-        "jsii-pacmak": "1.140.0",
+        "jsii": "~6.0.28",
+        "jsii-pacmak": "1.144.0",
         "typescript": "~6.0.3"
     },
     "dependencies": {
@@ -113,6 +113,6 @@
     ],
     "stability": "experimental",
     "peerDependencies": {
-        "constructs": "^10.6.0"
+        "constructs": "^10.8.1"
     }
 }
