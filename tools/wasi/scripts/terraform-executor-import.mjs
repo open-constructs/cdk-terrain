@@ -2,15 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 import { createTerraformExecutor } from "./terraform-executor-host.mjs";
 
-// This is what `local:cdktn/terraform-executor` (see ../wit/cdktn/world.wit)
-// resolves to for the transpiled component - jco's default Node target
-// only auto-wires standard `wasi:*` imports to `@bytecodealliance/preview2-shim`;
-// a custom interface like this one needs scripts/wasm-host.mjs's `map`
-// option to point its `import` statement at a real module. `hostDir` isn't
-// known until a given test picks one, so it's threaded through via
-// `process.env.CDKTN_WASI_HOST_DIR` (set by wasm-host.mjs just before
-// calling into the component) rather than a constructor argument, since
-// nothing else gets a chance to parameterize this module.
+// Host module that jco maps `local:cdktn/terraform-executor` to. It reads the
+// host directory from `CDKTN_WASI_HOST_DIR`, which wasm-host.mjs sets.
 function currentExecutor() {
   const hostDir = process.env.CDKTN_WASI_HOST_DIR;
   if (!hostDir) {

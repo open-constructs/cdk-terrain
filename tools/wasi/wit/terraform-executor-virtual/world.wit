@@ -1,13 +1,7 @@
 package local:cdktn;
 
-// Mirrors wit/cdktn/world.wit's own `terraform-executor` interface
-// exactly (package name, interface name, and signature all have to
-// match for `wasm-tools compose` to wire this world's `export` into
-// dist/cdktn.wasm's matching `import` - see
-// scripts/test-wasmtime-compose.mjs) - a separate copy, not a shared
-// file, because this component is built standalone (plain
-// `componentize-js`, no bundling) rather than through
-// scripts/build.mjs's own world.
+// Copy of the `terraform-executor` interface in wit/cdktn/world.wit. Names and
+// signatures must match for `wasm-tools compose`.
 interface terraform-executor {
   init: func(cwd: string) -> result<string, string>;
   plan: func(cwd: string) -> result<string, string>;
@@ -15,12 +9,7 @@ interface terraform-executor {
   destroy: func(cwd: string) -> result<string, string>;
 }
 
-// Exports only the one interface dist/cdktn.wasm imports - nothing else
-// needed to satisfy that import via composition. `wasmtime run` still
-// provides every *other* import (`wasi:cli/*`, `wasi:filesystem/*`, ...)
-// natively once composed, since `wasm-tools compose` only plugs in this
-// world's own export and otherwise leaves the root component's
-// remaining imports untouched.
+// Exports only the interface that dist/cdktn.wasm imports.
 world terraform-executor-virtual {
   export terraform-executor;
 }

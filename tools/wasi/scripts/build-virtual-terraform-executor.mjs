@@ -4,12 +4,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { componentize } from "@bytecodealliance/componentize-js";
 
-// Builds the fake `terraform-executor` scripts/test-wasmtime-compose.mjs
-// composes into dist/cdktn.wasm (via `wasm-tools compose`) in place of
-// scripts/terraform-executor-host.mjs's real one. Plain `componentize()`
-// is enough here, unlike scripts/build.mjs's own bundling/node-builtin
-// setup - src/terraform-executor-virtual.mjs has no imports of its own
-// (no `fs`, no `child_process`, nothing WASI-backed) to rewrite.
+// Builds the fake `terraform-executor` component that
+// scripts/test-wasmtime-compose.mjs composes into dist/cdktn.wasm.
 export const virtualExecutorComponentPath = fileURLToPath(
   new URL("../dist/terraform-executor-virtual.wasm", import.meta.url),
 );

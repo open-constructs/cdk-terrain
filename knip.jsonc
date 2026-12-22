@@ -65,15 +65,9 @@
     "tools/wasi": {
       "entry": ["scripts/*.mjs"],
       "ignoreDependencies": [
-        // Required by fixtures/demo-app/bin/demo-app.js, which is `require()`d
-        // off disk at test time (see scripts/prepare-fixture-workspace.mjs) —
-        // never statically imported from anything knip traces.
-        "@cdktn/provider-aws",
-        // `import ... from "local:cdktn/terraform-executor"` (src/cdktn-entry.mjs)
-        // is a WIT import specifier, not an npm package - componentize-js
-        // resolves it structurally against wit/cdktn/world.wit, not through
-        // node_modules. Knip reports the part before the colon as an
-        // unlisted dependency named "local".
+        // Loaded at runtime by the fixture app, never statically imported.
+        "@cdktn/provider-null",
+        // `local:cdktn/terraform-executor` is a WIT specifier, not an npm package.
         "local"
       ]
     },

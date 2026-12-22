@@ -8,9 +8,7 @@ import { diff } from "../src/diff.mjs";
 import { prepareFixtureWorkspace } from "./prepare-fixture-workspace.mjs";
 import { createTerraformExecutor } from "./terraform-executor-host.mjs";
 
-// `diff()` always synthesizes under the given workspaceDir (see
-// src/synthesize.mjs) - pass a fresh one so a previous (or concurrent)
-// run's `.terraform`/`terraform.tfstate` can't leak into this one.
+// Use a fresh workspace so earlier runs cannot leak state.
 const workspaceDir = await mkdtemp(join(tmpdir(), "cdktn-wasi-plan-"));
 
 try {
@@ -18,11 +16,8 @@ try {
   const executor = createTerraformExecutor();
   const output = await diff(executor, { workspaceDir });
   console.log(output);
-  assert.match(output, /# aws_s3_bucket\.DemoBucket will be created/);
-  assert.match(
-    output,
-    /# aws_s3_bucket_policy\.DemoBucketPolicy will be created/,
-  );
+  assert.match(output, /# null_resource\.DemoResourceA will be created/);
+  assert.match(output, /# null_resource\.DemoResourceB will be created/);
   assert.match(output, /Plan: 2 to add, 0 to change, 0 to destroy\./);
 } finally {
   await rm(workspaceDir, { recursive: true, force: true });

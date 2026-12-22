@@ -1,9 +1,6 @@
 // Copyright (c) HashiCorp, Inc.
 // SPDX-License-Identifier: MPL-2.0
-// Only referenced by `cdktn`'s asset-staging code paths this component
-// never exercises (no Docker/bundling assets are synthesized here); these
-// stubs just need to exist so the module loads, and must throw loudly if
-// anything actually tries to spawn a process.
+// Stubs for asset-staging code paths that this component never runs.
 function notSupported() {
   throw new Error("child_process is not supported in this WASI component");
 }

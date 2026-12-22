@@ -16,10 +16,7 @@ const sourcePath = fileURLToPath(
 );
 const witPath = fileURLToPath(new URL("../wit/cdktn/", import.meta.url));
 const worldName = "cdktn";
-// jco-std's own `node:crypto`, not a hand-rolled shim - must match
-// src/synthesize.mjs's own literal path for the same module (that one
-// backs `require("crypto")` for the *dynamically* eval'd app bundle; this
-// one backs `cdktn`'s own *statically* linked code).
+// Must match the crypto path in src/synthesize.mjs.
 const cryptoShimPath = fileURLToPath(
   new URL(
     "../node_modules/@bytecodealliance/jco-std/dist/wasi/0.2.x/node/24.x.x/crypto.js",
@@ -52,11 +49,8 @@ const worldMetadata = await componentWitMetadataForWorld(
   worldName,
 );
 
-// `process` stays aliased directly rather than routed through
-// `nodeBuiltinPlugin`'s own `processModule` option: jco's `process` builtin
-// wraps it in an `export { default } from ...; export * from ...;` virtual
-// re-export module, which breaks `require("process")` call sites in the
-// bundled CJS dependencies (confirmed by testing).
+// Alias `process` directly. The jco `processModule` option wraps it in a
+// re-export module that breaks `require("process")` in bundled CJS code.
 const shimAliasPlugin = {
   name: "guest-builtin-shims",
   resolveId(id) {
@@ -73,12 +67,6 @@ const shimAliasPlugin = {
 const bundledSource = await bundleComponentSource(sourcePath, {
   inject: {
     process: [processShimPath, "default"],
-    // jco's own `jco:global-this` virtual module (same "export default
-    // globalThis;" a hand-rolled shims/global.mjs would have been) rather
-    // than a project-local file - `nodeBuiltinPlugin`'s own `createGlobalsBuiltin`
-    // already resolves this specifier, so there's nothing project-specific
-    // to maintain here, unlike `process` (see the comment on
-    // `shimAliasPlugin` above for why that one stays aliased).
     global: ["jco:global-this", "default"],
   },
   external: [
@@ -93,18 +81,11 @@ const bundledSource = await bundleComponentSource(sourcePath, {
       cryptoModule: cryptoShimPath,
       osModule: osShimPath,
       childProcessModule: childProcessShimPath,
-      // `node:fs`/`node:vfs` back directly onto `wasi:filesystem` (the two
-      // imports world.wit already declares by hand) rather than a
-      // hand-rolled shim - jco-std's own implementation, not this
-      // project's. See src/shims/fs.mjs for why that file still exists
-      // (the dynamically-loaded real app's own `require("fs")` needs its
-      // own literal import target, separate from this static bundle's).
+      // src/shims/fs.mjs still exists because dynamically loaded app code needs
+      // its own literal import target.
       nodejsVfsVia: "wasi-filesystem",
-      // Safety net: every Node builtin this bundle touches is overridden
-      // above, backed by `wasi:filesystem` (nodejsVfsVia, just above), or
-      // is `node:path` (declared as `wasi:cli/environment` in world.wit -
-      // see the comment there). Fail loudly instead of silently wiring a
-      // WIT import our world doesn't declare.
+      // Fail the build on any Node builtin that needs a WIT import that world.wit
+      // does not declare.
       onWitRequirement(requirement) {
         const allowed = [
           "wasi:cli/environment@0.2.12",

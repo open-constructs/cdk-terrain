@@ -93,17 +93,10 @@ jobs:
 
   wasi_integration_test:
     name: "WASI Integration Tests - PR"
-    # Decoupled from quality/build/all_unit_tests on purpose: this job
-    # builds its own cdktn + wasip2 component from source in its own
-    # container (see wasi-integration.yml), so it doesn't need the
-    # "Build" job's full multi-language package step or the unit test
-    # matrix to finish first - waiting on them just adds latency while
-    # iterating on this still-prototype tool.
+    # Runs independently of the build and unit test jobs. It builds its own
+    # component in its own container.
     needs: [ci_label_filter]
-    # Not gated on ci/unit-only: that label means "skip the heavy
-    # integration suites", which no longer describes this job once it's
-    # decoupled from all_unit_tests - ci/skip-wasi-integration is its own
-    # dedicated opt-out instead.
+    # `ci/unit-only` does not skip this job. Use `ci/skip-wasi-integration`.
     if: ${{ !contains(github.event.pull_request.labels.*.name, 'ci/skip-wasi-integration') }}
     uses: ./.github/workflows/wasi-integration.yml
     with:

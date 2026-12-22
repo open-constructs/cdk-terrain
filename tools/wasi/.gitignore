@@ -2,9 +2,5 @@ node_modules/
 dist/
 .fixture-node-modules/
 
-# The root .gitignore's blanket `*.js` rule (generated build output
-# everywhere else in this monorepo) would otherwise exclude this one
-# deliberately-committed fixture - every wasi test needs it on disk (see
-# scripts/prepare-fixture-workspace.mjs), so a fresh checkout without it
-# fails with ENOENT, not a missing-file error naming it directly.
+# Keep the fixture that the root `*.js` rule ignores.
 !fixtures/demo-app/bin/*.js

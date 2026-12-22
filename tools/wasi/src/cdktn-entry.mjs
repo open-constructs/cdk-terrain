@@ -9,11 +9,8 @@ import {
 
 const terraformExecutor = { init, plan, apply, destroy: runDestroy };
 
-// Each export's WIT return type is `result<string, string>`, not a plain
-// `string`: a JS exception that escapes a plain-`string` export aborts the
-// whole StarlingMonkey instance with an opaque `unreachable` trap and no
-// error detail reaching the host. Catching here and throwing a string lets
-// componentize-js's generated bindings lift it into the `err` case instead.
+// Exports return `result<string, string>`. An escaped JS exception from a
+// plain-string export traps the whole instance without error detail.
 async function asResult(run) {
   try {
     return await run();

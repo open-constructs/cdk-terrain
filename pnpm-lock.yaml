@@ -1527,6 +1527,9 @@ importers:
 
   tools/wasi:
     dependencies:
+      '@bytecodealliance/jco-std':
+        specifier: 0.12.3
+        version: 0.12.3(@bytecodealliance/preview2-shim@0.32.0)
       cdktn:
         specifier: workspace:*
         version: link:../../packages/cdktn
@@ -1540,18 +1543,15 @@ importers:
       '@bytecodealliance/jco':
         specifier: 1.43.0
         version: 1.43.0
-      '@bytecodealliance/jco-std':
-        specifier: 0.12.3
-        version: 0.12.3(@bytecodealliance/preview2-shim@0.32.0)
       '@bytecodealliance/jco-transpile':
-        specifier: 0.25.0
-        version: 0.25.0
+        specifier: 0.26.0
+        version: 0.26.0
       '@bytecodealliance/preview2-shim':
         specifier: 0.32.0
         version: 0.32.0
-      '@cdktn/provider-aws':
-        specifier: 26.1.0
-        version: 26.1.0(cdktn@packages+cdktn)(constructs@10.6.0)
+      '@cdktn/provider-null':
+        specifier: 16.0.0
+        version: 16.0.0(cdktn@packages+cdktn)(constructs@10.6.0)
 
 packages:
 
@@ -2411,6 +2411,9 @@ packages:
     resolution: {integrity: sha512-/ZWU3wBOjJ/XJmA5KlBBug/YnIN/IfNCrcxnR8WiIq8C4Ec9nUf/Ti7CkXko0EXPo8pEfo455rp6lHKHKkGkPA==}
     hasBin: true
 
+  '@bytecodealliance/jco-cm-runtime@0.0.4':
+    resolution: {integrity: sha512-u60DRXWT+piR6I1ds03Ve5VUrYOf4R/4ABvx95Y+/ABkQtfJ028tyHK0ckAVhnOSPGaDd1AckmpZd3sVrBq/Ig==}
+
   '@bytecodealliance/jco-node-fs-darwin-arm64@0.3.2':
     resolution: {integrity: sha512-WXQq1tRVUWhbK+ImH0G8Kni2AR0sdokLf/KyXRw5P6n4A9ZbgMHOuPfN/PEsYgw4eosuTAonutK0xILk/hA81A==}
     engines: {node: '>=20'}
@@ -2534,6 +2537,9 @@ packages:
   '@bytecodealliance/jco-transpile@0.25.0':
     resolution: {integrity: sha512-S+zno0qCmM/7nuMEbLmu7dMimSlv/sZLs/xrmkKgm3ZMISy4ASzoPX7vfxGUSTi3r7DnaNqo4HPhnOFySqst2A==}
 
+  '@bytecodealliance/jco-transpile@0.26.0':
+    resolution: {integrity: sha512-aU8HcKdsyBwmSwqKAgfquYz7y8zkG/1ZyoApH1IzGEoWwsFtbRM7/ybTy4E5ArAbxDNJHVb7spXFJdNPbETUKQ==}
+
   '@bytecodealliance/jco@1.43.0':
     resolution: {integrity: sha512-tx296CilxHBbdnMhfJ947FA4b28mG/G6drM6HsiAAGiI+cbmmDJ41EFV8dj0bwDZ/mLtE3vVS81pQNB21nhdVg==}
     hasBin: true
@@ -2608,18 +2614,18 @@ packages:
       cdktn: ^0.23.0
       constructs: ^10.6.0
 
-  '@cdktn/provider-aws@26.1.0':
-    resolution: {integrity: sha512-IT9U8Bx8+tAK4qMVc0zVnp5pEf2cELU6djqiWRTkdck8ql7iHfJpnoy5UN/4VdwkdsS6Zw8z668+hUAFEK0uPw==}
-    engines: {node: '>= 22.11.0'}
-    peerDependencies:
-      cdktn: ^0.25.0
-      constructs: ^10.6.0
-
   '@cdktn/provider-azurerm@16.1.0':
     resolution: {integrity: sha512-ArrHLoh/ebmY2yymKIxh2wL4HWqgvrK4EOVDfbOnNW8/qKA6/+EjIMBTacfA9C2tUq5zgBoNzImIZyqOiT/JYg==}
     engines: {node: '>= 20.16.0'}
     peerDependencies:
       cdktn: ^0.23.0
+      constructs: ^10.6.0
+
+  '@cdktn/provider-null@16.0.0':
+    resolution: {integrity: sha512-gqJnbRgVJe0MfmeT/hqJ7hwS6v2Pop9LQzTcwPzhtrbpKXqEZLuZuNH4qjnpA6BPYLIv4ZRKLtpKX75x9LAJAA==}
+    engines: {node: '>= 22.11.0'}
+    peerDependencies:
+      cdktn: ^0.25.0
       constructs: ^10.6.0
 
   '@clack/core@1.4.3':
@@ -10597,6 +10603,9 @@ snapshots:
       es-module-lexer: 1.7.0
       oxc-parser: 0.154.0
 
+  '@bytecodealliance/jco-cm-runtime@0.0.4':
+    optional: true
+
   '@bytecodealliance/jco-node-fs-darwin-arm64@0.3.2':
     optional: true
 
@@ -10688,6 +10697,15 @@ snapshots:
       binaryen: 132.0.0
       oxc-minify: 0.151.0
 
+  '@bytecodealliance/jco-transpile@0.26.0':
+    dependencies:
+      '@bytecodealliance/preview2-shim': 0.32.3
+      '@bytecodealliance/preview3-shim': 0.15.1
+      binaryen: 132.0.0
+      oxc-minify: 0.151.0
+    optionalDependencies:
+      '@bytecodealliance/jco-cm-runtime': 0.0.4
+
   '@bytecodealliance/jco@1.43.0':
     dependencies:
       '@bytecodealliance/componentize-js': 0.23.0
@@ -10772,12 +10790,12 @@ snapshots:
       cdktn: link:packages/cdktn
       constructs: 10.6.0
 
-  '@cdktn/provider-aws@26.1.0(cdktn@packages+cdktn)(constructs@10.6.0)':
+  '@cdktn/provider-azurerm@16.1.0(cdktn@packages+cdktn)(constructs@10.6.0)':
     dependencies:
       cdktn: link:packages/cdktn
       constructs: 10.6.0
 
-  '@cdktn/provider-azurerm@16.1.0(cdktn@packages+cdktn)(constructs@10.6.0)':
+  '@cdktn/provider-null@16.0.0(cdktn@packages+cdktn)(constructs@10.6.0)':
     dependencies:
       cdktn: link:packages/cdktn
       constructs: 10.6.0

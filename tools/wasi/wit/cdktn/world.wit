@@ -1,16 +1,8 @@
 package local:cdktn;
 
-// Mirrors the real `terraform`/`tofu` CLI contract `@cdktn/cli-core`'s own
-// `TerraformCli` already drives - `init`/`plan`/`apply`/`destroy` against a
-// stack's synthesized working directory - satisfied host-side by actually
-// spawning the configured binary (`TERRAFORM_BINARY_NAME`, "terraform" or
-// "tofu"), since a WASI guest can't exec a subprocess itself. `cwd` is the
-// guest-visible path (under this component's `/workspace` preopen) to the
-// stack's synthesized working directory; the host translates it back to a
-// real filesystem path before spawning (see scripts/terraform-executor-host.mjs).
-// Every `apply`/`destroy` call passes `-auto-approve`, so there's nothing
-// for this component to approve interactively - each call just captures
-// the binary's full stdout as one string, rather than streaming it.
+// Runs `terraform` or `tofu` on the host, because a WASI guest cannot spawn a
+// subprocess. `cwd` is a guest path under `/workspace`. The host translates it
+// to a real path. Each call returns the full stdout.
 interface terraform-executor {
   init: func(cwd: string) -> result<string, string>;
   plan: func(cwd: string) -> result<string, string>;
@@ -19,31 +11,17 @@ interface terraform-executor {
 }
 
 world cdktn {
-  // `synthesize` never reads this directly: it's pulled in structurally
-  // because jco's `node:path` polyfill (used transitively by `cdktn`'s
-  // asset-staging modules) always wires `path.resolve`'s cwd fallback
-  // through this interface.
+  // Required by the jco `node:path` polyfill for the `path.resolve` cwd fallback.
   import wasi:cli/environment@0.2.12;
 
-  // Every export synthesizes a real app's bundle (`app.synth()`, not
-  // `Testing.synth()`'s pure in-memory JSON) before doing anything else -
-  // `cdktn`'s `App` constructor touches its `outdir` unconditionally, and
-  // `deploy`/`diff`/`destroy` additionally need the written `cdk.tf.json`
-  // for the imported `terraform-executor` to run against. Needs a real
-  // preopen at runtime (e.g. `wasmtime run --dir <host-dir>::/workspace`,
-  // or an equivalent host-supplied preopen - see scripts/wasm-host.mjs).
+  // Every export synthesizes the app first, and the `cdktn` `App` touches its
+  // outdir. A real preopen is required at runtime.
   import wasi:filesystem/types@0.2.12;
   import wasi:filesystem/preopens@0.2.12;
 
   import terraform-executor;
 
-  // There is no fixed demo stack: every export runs the real app's own
-  // entry point directly off the `/workspace` preopen (host-compiled
-  // from TypeScript via the wasip1 tsc component, nothing more - no
-  // host-side bundling step), executed against this component's own
-  // cdktn/constructs - see src/synthesize.mjs. `deploy`/`diff`/`destroy`
-  // only support an app that synthesizes exactly one stack (see the
-  // README's Scope section); `list-stacks` has no such restriction.
+  // `deploy`, `diff`, and `destroy` support exactly one synthesized stack.
   export synthesize: func() -> result<string, string>;
   export deploy: func() -> result<string, string>;
   export diff: func() -> result<string, string>;
