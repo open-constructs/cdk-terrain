@@ -1,0 +1,15 @@
+package local:cdktn;
+
+// Copy of the `terraform-executor` interface in wit/cdktn/world.wit. Names and
+// signatures must match for `wasm-tools compose`.
+interface terraform-executor {
+  init: func(cwd: string) -> result<string, string>;
+  plan: func(cwd: string) -> result<string, string>;
+  apply: func(cwd: string) -> result<string, string>;
+  destroy: func(cwd: string) -> result<string, string>;
+}
+
+// Exports only the interface that dist/cdktn.wasm imports.
+world terraform-executor-virtual {
+  export terraform-executor;
+}

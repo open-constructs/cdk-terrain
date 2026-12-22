@@ -1,0 +1,69 @@
+name: WASI Integration
+
+on:
+  merge_group:
+    types: [checks_requested]
+  workflow_call:
+    inputs:
+      concurrency_group_prefix:
+        default: pr
+        required: false
+        type: string
+  workflow_dispatch:
+    inputs:
+      concurrency_group_prefix:
+        default: pr
+        required: false
+        type: string
+
+env:
+  HUSKY: "0"
+  NX_DEFAULT_OUTPUT_STYLE: static
+  CHECKPOINT_DISABLE: "1"
+  TERRAFORM_VERSION: "1.16.1"
+  WASM_TOOLS_VERSION: "1.264.0"
+  WASMTIME_VERSION: "52.0.0"
+
+concurrency:
+  group: ${{ inputs.concurrency_group_prefix }}-wasi-integration-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  wasip2_integration:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/open-constructs/jsii-terraform@sha256:62c00a313a1c9457c0d8d3b6ee86c77d241c2d18c4cc1f9b9015836d6d6a98c8
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: ensure correct user
+        run: chown -R root /__w/cdk-terrain
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Setup corepack-managed pnpm
+        uses: ./.github/actions/setup-corepack-pnpm
+      - name: install wasm-tools
+        # scripts/test-wasmtime-compose.mjs needs both CLIs on PATH.
+        uses: bytecodealliance/actions/wasm-tools/setup@v1
+        with:
+          version: ${{ env.WASM_TOOLS_VERSION }}
+      - name: install wasm-tools and wasmtime
+        uses: bytecodealliance/actions/wasmtime/setup@v1
+        with:
+          version: ${{ env.WASMTIME_VERSION }}
+      - name: install dependencies
+        timeout-minutes: 20
+        run: pnpm ci
+      - name: build cdktn
+        timeout-minutes: 15
+        run: pnpm nx build cdktn
+      - name: build wasip2 component
+        timeout-minutes: 15
+        run: pnpm --filter wasi run build
+      - name: wasip2 integration tests
+        timeout-minutes: 15
+        run: pnpm --filter wasi test

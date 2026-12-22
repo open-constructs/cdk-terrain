@@ -1,0 +1,32 @@
+package local:cdktn;
+
+// Runs `terraform` or `tofu` on the host, because a WASI guest cannot spawn a
+// subprocess. `cwd` is a guest path under `/workspace`. The host translates it
+// to a real path. Each call returns the full stdout.
+interface terraform-executor {
+  init: func(cwd: string) -> result<string, string>;
+  plan: func(cwd: string) -> result<string, string>;
+  apply: func(cwd: string) -> result<string, string>;
+  destroy: func(cwd: string) -> result<string, string>;
+}
+
+world cdktn {
+  // Required by the jco `node:path` polyfill for the `path.resolve` cwd fallback.
+  import wasi:cli/environment@0.2.12;
+
+  // Every export synthesizes the app first, and the `cdktn` `App` touches its
+  // outdir. A real preopen is required at runtime.
+  import wasi:filesystem/types@0.2.12;
+  import wasi:filesystem/preopens@0.2.12;
+
+  import terraform-executor;
+
+  // `deploy`, `diff`, and `destroy` support exactly one synthesized stack.
+  export synthesize: func() -> result<string, string>;
+  export deploy: func() -> result<string, string>;
+  export diff: func() -> result<string, string>;
+  export destroy: func() -> result<string, string>;
+  export list-stacks: func() -> result<string, string>;
+  export version: func() -> result<string, string>;
+  export help: func() -> result<string, string>;
+}
