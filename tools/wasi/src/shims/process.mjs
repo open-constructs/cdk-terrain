@@ -1,9 +1,6 @@
 // Copyright (c) HashiCorp, Inc.
 // SPDX-License-Identifier: MPL-2.0
-// Individual named exports, not one object behind a single `default` export:
-// Rolldown's CJS interop for `require("process")` call sites copies each
-// named export onto a flat object, so a single `default` alone would leave
-// that object with no top-level `env`/`cwd`/etc.
+// Named exports are required: Rolldown CJS interop copies only named exports.
 let currentWorkingDirectory = "/";
 const listeners = new Map();
 

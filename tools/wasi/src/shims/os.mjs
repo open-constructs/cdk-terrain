@@ -1,9 +1,6 @@
 // Copyright (c) HashiCorp, Inc.
 // SPDX-License-Identifier: MPL-2.0
-// Only referenced by `cdktn`'s asset-staging code paths this component
-// never exercises (no Docker/file assets are synthesized here); jco's
-// `node:os` wrapper re-exports this exact named list regardless of which
-// of them our bundle actually calls, so every one needs a stub.
+// Stubs for asset-staging code paths. The jco `node:os` wrapper requires every export.
 export const EOL = "\n";
 export const arch = () => "wasm32";
 export const availableParallelism = () => 1;

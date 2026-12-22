@@ -3,13 +3,9 @@
 import { execFileSync } from "node:child_process";
 
 /**
- * Host-side implementation of the `terraform-executor` WIT import (see
- * ../wit/cdktn/world.wit) - the one place a `terraform`/`tofu` binary is
- * actually spawned as a subprocess, which a WASI guest can never do
- * itself. `toHostPath` translates the guest-visible `cwd` (under the
- * component's `/tmp` preopen) back to a real host directory; plain Node
- * callers (see scripts/test-plan.mjs) pass the default identity function
- * since there's no guest/host split to translate across there.
+ * Creates the host implementation of the `terraform-executor` WIT import.
+ *
+ * `toHostPath` translates guest paths to host paths.
  */
 export function createTerraformExecutor({
   toHostPath = (cwd) => cwd,

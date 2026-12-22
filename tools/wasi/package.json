@@ -14,15 +14,15 @@
     "test": "pnpm test:wasm && pnpm test:plan && pnpm test:wasm-plan && pnpm test:wasmtime-compose"
   },
   "dependencies": {
+    "@bytecodealliance/jco-std": "0.12.3",
     "cdktn": "workspace:*",
     "constructs": "10.6.0"
   },
   "devDependencies": {
     "@bytecodealliance/componentize-js": "0.25.0",
     "@bytecodealliance/jco": "1.43.0",
-    "@bytecodealliance/jco-std": "0.12.3",
-    "@bytecodealliance/jco-transpile": "0.25.0",
+    "@bytecodealliance/jco-transpile": "0.26.0",
     "@bytecodealliance/preview2-shim": "0.32.0",
-    "@cdktn/provider-aws": "26.1.0"
+    "@cdktn/provider-null": "16.0.0"
   }
 }

@@ -9,10 +9,7 @@ import { help } from "../src/help.mjs";
 import { prepareFixtureWorkspace } from "./prepare-fixture-workspace.mjs";
 import { instantiateComponent } from "./wasm-host.mjs";
 
-// `cdktn`'s `App` constructor touches its `outdir` even for `version()`/
-// `help()`, which never actually read or write a file there, so every
-// call still needs a real preopen - see world.wit's comment on the
-// wasi:filesystem imports.
+// Every call needs a real preopen. See the wasi:filesystem note in world.wit.
 const hostDir = await mkdtemp(join(tmpdir(), "cdktn-wasi-state-"));
 
 try {
@@ -26,7 +23,7 @@ try {
     "utf8",
   );
   assert.ok(
-    JSON.parse(template).resource.aws_s3_bucket,
+    JSON.parse(template).resource.null_resource,
     "expected a real cdk.tf.json to have been written",
   );
 
