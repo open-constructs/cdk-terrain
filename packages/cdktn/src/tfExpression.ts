@@ -6,6 +6,7 @@ import { Intrinsic } from "./tokens/private/intrinsic";
 import { Tokenization, Token } from "./tokens/token";
 import { App } from "./app";
 import { TerraformStack } from "./terraform-stack";
+import type { TerraformElement } from "./terraform-element";
 import { ITerraformDependable } from "./terraform-dependable";
 import { Construct } from "constructs";
 import {
@@ -13,6 +14,7 @@ import {
   quotedStringKey,
   quotedStringKeyFragment,
 } from "./hcl/quoted-string-key";
+import { crossStackReferenceWithHostedStack } from "./errors";
 
 const TERRAFORM_IDENTIFIER_REGEX = /^[_a-zA-Z][_a-zA-Z0-9]*$/;
 
@@ -329,10 +331,21 @@ class Reference extends TFExpression {
    */
   private crossStackIdentifier: Record<string, string> = {};
   constructor(
-    private identifier: string,
+    private readonly identifierSource: string | (() => string),
     private originStack?: TerraformStack,
+    private readonly element?: TerraformElement,
   ) {
-    super(identifier);
+    super(typeof identifierSource === "function" ? "<lazy>" : identifierSource);
+  }
+
+  /**
+   * Computed on each access so a logical id override made after the
+   * reference was taken still applies.
+   */
+  private get identifier(): string {
+    return typeof this.identifierSource === "function"
+      ? this.identifierSource()
+      : this.identifierSource;
   }
 
   public resolve(context: IResolveContext): string {
@@ -345,6 +358,16 @@ class Reference extends TFExpression {
     if (context.preparing) {
       // Cross stack reference
       if (this.originStack && this.originStack !== resolutionStack) {
+        // The id becomes part of the cross-stack output's construct id.
+        this.element?._lockLogicalId(
+          "a cross-stack reference (it names the generated cross-stack output)",
+        );
+        if (this.originStack._isHosted || resolutionStack._isHosted) {
+          throw crossStackReferenceWithHostedStack(
+            this.originStack.node.path,
+            resolutionStack.node.path,
+          );
+        }
         const app = App.of(this.originStack);
         const csr = app.crossStackReference(
           this.originStack,
@@ -369,12 +392,17 @@ class Reference extends TFExpression {
 
 /**
  * Creates a reference to a Terraform identifier, e.g. `aws_instance.web.id`
- * @param identifier The Terraform identifier to reference
+ * @param identifier The Terraform identifier to reference, or a function computing it when resolved
  * @param stack The stack the referenced identifier belongs to, used to detect cross-stack references
+ * @param element The element owning the identifier, whose logical id is locked when a cross-stack reference consumes it
  * @returns A resolvable that renders the reference
  */
-export function ref(identifier: string, stack?: TerraformStack): IResolvable {
-  return new Reference(identifier, stack);
+export function ref(
+  identifier: string | (() => string),
+  stack?: TerraformStack,
+  element?: TerraformElement,
+): IResolvable {
+  return new Reference(identifier, stack, element);
 }
 
 /**

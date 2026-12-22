@@ -263,7 +263,9 @@ export class Tokenization {
    * The registry is process-global. With no resolver registered, resolution
    * is unchanged. Registering the same resolver object twice has no effect,
    * but a new object is a new registration: register once per process (a
-   * module-level singleton), not once per stack or per synth.
+   * module-level singleton), not once per stack or per synth. To register a
+   * resolver for one stack only, use
+   * `TerraformStack.registerForeignTokenResolver`.
    *
    * @experimental
    */

@@ -176,8 +176,8 @@ test("app synth executes Aspects", () => {
     "App
     └── MyStack (TerraformStack)
         ├── Resource1 (MyResource)
-        ├── backend (LocalBackend)
-        └── Resource2 (MyResource)
+        ├── Resource2 (MyResource)
+        └── backend (LocalBackend)
     "
   `);
 });
@@ -753,5 +753,33 @@ describe("Cross Stack references", () => {
     expect(targetOutput).toMatchInlineSnapshot(
       `"\${data.terraform_remote_state.cross-stack-reference-input-OriginStack.outputs.cross-stack-output-other_test_resourceother}"`,
     );
+  });
+
+  it("prepares cross stack references created by aspects", () => {
+    const existing = new TestResource(testStack, "Existing", { name: "x" });
+    Aspects.of(testStack).add({
+      visit(node: IConstruct) {
+        if (node === existing) {
+          existing.name = originStack.resource.stringValue;
+          new TestResource(testStack, "AddedByAspect", {
+            name: originStack.resource.stringValue,
+          });
+        }
+      },
+    });
+
+    app.synth();
+    const { originStackSynth, targetStackSynth } = getStackSynths(app);
+
+    const names = Object.values(
+      JSON.parse(targetStackSynth).resource.test_resource as {
+        [k: string]: { name: string };
+      },
+    ).map((r) => r.name);
+    expect(names).toEqual([
+      expect.stringContaining("data.terraform_remote_state"),
+      expect.stringContaining("data.terraform_remote_state"),
+    ]);
+    expect(Object.keys(JSON.parse(originStackSynth).output).length).toBe(1);
   });
 });

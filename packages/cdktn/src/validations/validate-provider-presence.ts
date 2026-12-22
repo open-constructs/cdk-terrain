@@ -29,6 +29,14 @@ export class ValidateProviderPresence implements IValidation {
    * Checks the construct tree recursively
    */
   public check(node: IConstruct) {
+    this.checkNode(node);
+
+    for (const child of node.node.children) {
+      this.check(child);
+    }
+  }
+
+  private checkNode(node: IConstruct) {
     if (
       TerraformResource.isTerraformResource(node) ||
       TerraformDataSource.isTerraformDataSource(node)
@@ -44,17 +52,18 @@ export class ValidateProviderPresence implements IValidation {
     if (TerraformProvider.isTerraformProvider(node)) {
       this.foundProviders.push(node);
     }
-
-    for (const child of node.node.children) {
-      this.check(child);
-    }
   }
 
   /**
    * Run the validation
    */
   public validate() {
-    this.check(this.host);
+    if (TerraformStack.isStack(this.host) && this.host._isHosted) {
+      // a hosted stack owns elements outside of its own subtree
+      this.host._ownedConstructs().forEach((node) => this.checkNode(node));
+    } else {
+      this.check(this.host);
+    }
 
     const missingProviders = Array.from(this.providerNames).filter((name) => {
       return !this.foundProviders.some(
