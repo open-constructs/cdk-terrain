@@ -58,3 +58,56 @@ describe("init version options", () => {
     );
   });
 });
+
+describe("init backend options", () => {
+  let infoSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    infoSpy = jest.spyOn(logger, "info").mockImplementation(() => logger);
+  });
+
+  afterEach(() => {
+    infoSpy.mockRestore();
+  });
+
+  it("defaults to local without requiring --local or remote flags", () => {
+    const argv = parseInit([]);
+    expect(argv.local).toBeUndefined();
+    expect(argv.cloud).toBeUndefined();
+    expect(argv.tfeHostname).toBeUndefined();
+    expect(infoSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps --local as a deprecated no-op and says so", () => {
+    const argv = parseInit(["--local"]);
+    expect(argv.local).toBe(true);
+    expect(infoSpy).toHaveBeenCalledWith(
+      "ℹ --local is now the default and can be omitted.",
+    );
+  });
+
+  it("accepts --cloud as the remote opt-in for app.terraform.io", () => {
+    const argv = parseInit(["--cloud"]);
+    expect(argv.cloud).toBe(true);
+    expect(infoSpy).not.toHaveBeenCalled();
+  });
+
+  it("accepts --tfe-hostname as the remote opt-in", () => {
+    const argv = parseInit(["--tfe-hostname", "tfe.example.com"]);
+    expect(argv.tfeHostname).toBe("tfe.example.com");
+    expect(infoSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["--cloud", ["--local", "--cloud"]],
+    ["--tfe-hostname", ["--local", "--tfe-hostname", "tfe.example.com"]],
+  ])("rejects --local combined with %s", (_flag, args) => {
+    expect(() => parseInit(args)).toThrow(/mutually exclusive/);
+  });
+
+  it("rejects --cloud combined with --tfe-hostname", () => {
+    expect(() =>
+      parseInit(["--cloud", "--tfe-hostname", "tfe.example.com"]),
+    ).toThrow(/mutually exclusive/);
+  });
+});

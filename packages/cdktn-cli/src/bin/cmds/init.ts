@@ -22,6 +22,12 @@ function applyDeprecatedCdktfVersion(argv: Record<string, any>) {
   argv.cdktnVersion = version;
 }
 
+function applyDeprecatedLocal(argv: Record<string, any>) {
+  if (argv.local !== undefined) {
+    logger.info("ℹ --local is now the default and can be omitted.");
+  }
+}
+
 class Command extends BaseCommand {
   public readonly command = "init";
   public readonly describe = "Create a new cdktn project from a template.";
@@ -51,8 +57,13 @@ class Command extends BaseCommand {
       })
       .option("local", {
         type: "boolean",
-        desc: "Use local state storage for generated Terraform.",
-        default: false,
+        desc: "Use local state storage for generated Terraform (the default).",
+        deprecated:
+          "Local state is now the default; --local can be omitted and will be removed in a future release.",
+      })
+      .option("cloud", {
+        type: "boolean",
+        desc: "Use Terraform Cloud (app.terraform.io) remote state storage.",
       })
       .option("cdktn-version", {
         type: "string",
@@ -66,6 +77,9 @@ class Command extends BaseCommand {
           "Use --cdktn-version instead; --cdktf-version will be removed in a future release.",
       })
       .middleware(applyDeprecatedCdktfVersion)
+      .middleware(applyDeprecatedLocal)
+      .conflicts("local", ["cloud", "tfe-hostname"])
+      .conflicts("cloud", ["tfe-hostname"])
       .option("from-terraform-project", {
         type: "string",
         desc: "Use a terraform project as the basis, CDK constructs will be generated based on the .tf files in the path",
