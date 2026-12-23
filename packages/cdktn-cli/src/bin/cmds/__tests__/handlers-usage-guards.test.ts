@@ -126,4 +126,28 @@ describe("init backend flag guard", () => {
     });
     expect(mockRunInit).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [
+      "--cloud with --tfe-hostname",
+      { cloud: true, tfeHostname: "tfe.example.com" },
+      "--cloud and --tfe-hostname are mutually exclusive",
+    ],
+    [
+      "an empty --tfe-hostname",
+      { tfeHostname: "" },
+      "--tfe-hostname requires a non-empty hostname",
+    ],
+    [
+      "a whitespace-only --tfe-hostname",
+      { tfeHostname: "   " },
+      "--tfe-hostname requires a non-empty hostname",
+    ],
+  ] as const)("rejects %s", async (_label, flags, expectedMessage) => {
+    await expect(init({ ...flags })).rejects.toMatchObject({
+      __type: "Usage",
+      message: expect.stringContaining(expectedMessage),
+    });
+    expect(mockRunInit).not.toHaveBeenCalled();
+  });
 });

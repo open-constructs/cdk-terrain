@@ -223,4 +223,31 @@ describe("init backend defaults", () => {
       expect(mockInitLib).not.toHaveBeenCalled();
     },
   );
+
+  it("rejects --cloud combined with --tfe-hostname", async () => {
+    await expect(
+      run({ cloud: true, tfeHostname: "tfe.example.com" }),
+    ).rejects.toMatchObject({
+      __type: "Usage",
+      message: expect.stringContaining(
+        "--cloud and --tfe-hostname are mutually exclusive",
+      ),
+    });
+    expect(mockTerraformLogin).not.toHaveBeenCalled();
+    expect(mockInitLib).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "   "])(
+    "rejects blank --tfe-hostname %p",
+    async (tfeHostname) => {
+      await expect(run({ tfeHostname })).rejects.toMatchObject({
+        __type: "Usage",
+        message: expect.stringContaining(
+          "--tfe-hostname requires a non-empty hostname",
+        ),
+      });
+      expect(mockTerraformLogin).not.toHaveBeenCalled();
+      expect(mockInitLib).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -104,4 +104,10 @@ describe("init backend options", () => {
   ])("rejects --local combined with %s", (_flag, args) => {
     expect(() => parseInit(args)).toThrow(/mutually exclusive/);
   });
+
+  it("rejects --cloud combined with --tfe-hostname", () => {
+    expect(() =>
+      parseInit(["--cloud", "--tfe-hostname", "tfe.example.com"]),
+    ).toThrow(/mutually exclusive/);
+  });
 });

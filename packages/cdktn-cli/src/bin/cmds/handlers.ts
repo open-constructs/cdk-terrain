@@ -25,7 +25,7 @@ import {
 } from "@cdktn/commons";
 
 import {
-  assertNoConflictingBackendFlags,
+  assertValidBackendFlags,
   checkForEmptyDirectory,
   chooseInitTarget,
   runInit,
@@ -386,7 +386,7 @@ export async function get(argv: {
 }
 
 export async function init(argv: RunInitOptions) {
-  assertNoConflictingBackendFlags(argv);
+  assertValidBackendFlags(argv);
   await displayVersionMessage();
   await checkEnvironment();
 

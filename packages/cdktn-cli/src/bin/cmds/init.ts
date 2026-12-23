@@ -79,6 +79,7 @@ class Command extends BaseCommand {
       .middleware(applyDeprecatedCdktfVersion)
       .middleware(applyDeprecatedLocal)
       .conflicts("local", ["cloud", "tfe-hostname"])
+      .conflicts("cloud", ["tfe-hostname"])
       .option("from-terraform-project", {
         type: "string",
         desc: "Use a terraform project as the basis, CDK constructs will be generated based on the .tf files in the path",
