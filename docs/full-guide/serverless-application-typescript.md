@@ -35,7 +35,7 @@ For a simpler serverless example there is also a step by step tutorial on
 The project was initialized using the following `cdktn init` command:
 
 ```
-cdktn init --local --template=typescript
+cdktn init --template=typescript
 ```
 
 You can either clone the whole

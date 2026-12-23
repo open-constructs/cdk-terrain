@@ -80,12 +80,15 @@ export function checkForEmptyDirectory(dir: string) {
   }
 }
 const tfcHostname = "app.terraform.io";
+const localStateWarning =
+  "⚠ Using local state (terraform.<stack>.tfstate). Not recommended for teams — see https://cdktn.io/docs/concepts/remote-backends to switch to S3 / GCS / AzureRM / HCP / a TACO.";
 type GatheredInfo = {
   projectInfo: Project;
   useTerraformCloud: boolean | undefined;
 };
 export type RunInitOptions = {
   local?: boolean;
+  cloud?: boolean;
   template?: string;
   projectName?: string;
   projectDescription?: string;
@@ -103,31 +106,49 @@ export type RunInitOptions = {
   target?: InitTarget;
 };
 
+export function assertNoConflictingBackendFlags(
+  argv: Pick<RunInitOptions, "local" | "cloud" | "tfeHostname">,
+): void {
+  if (!argv.local) {
+    return;
+  }
+  const remoteFlags = [
+    argv.cloud ? "--cloud" : undefined,
+    argv.tfeHostname !== undefined ? "--tfe-hostname" : undefined,
+  ].filter(Boolean);
+  if (remoteFlags.length > 0) {
+    throw Errors.Usage(
+      `--local is mutually exclusive with ${remoteFlags.join(
+        " and ",
+      )}. Local state is now the default, so omit --local, or use a remote backend flag instead.`,
+    );
+  }
+}
+
 function canPrompt(argv: Pick<RunInitOptions, "nonInteractive">): boolean {
   return !ciDetect() && !argv.nonInteractive && isInteractiveTerminal();
 }
 
 export async function runInit(argv: RunInitOptions) {
+  assertNoConflictingBackendFlags(argv);
   const telemetryData: Record<string, unknown> = {};
   const destination = argv.destination || ".";
   const interactive = canPrompt(argv);
-
+  const useRemoteBackend =
+    Boolean(argv.cloud) || argv.tfeHostname !== undefined;
   const terraformRemoteHostname = argv.tfeHostname || tfcHostname;
   let token = "";
-  if (!argv.local) {
-    // We ask the user to login to Terraform Cloud and set a token
-    // If the user chooses not to use Terraform Cloud, we continue
-    // without a token and set up the project.
-
+  if (useRemoteBackend) {
+    // We only ask the user to login to Terraform Cloud (or Terraform
+    // Enterprise) when they opt into a remote backend. Local state is the
+    // default and needs no credentials.
     const terraformLogin = new TerraformLogin(terraformRemoteHostname);
     token = await terraformLogin.askToLogin(argv.nonInteractive ?? false);
-  } else {
-    if (!argv.silent) {
-      console.log(chalkColour`{yellow Note: By supplying '--local' option you have chosen local storage mode for storing the state of your stack.
-This means that your Terraform state file will be stored locally on disk in a file 'terraform.<STACK NAME>.tfstate' in the root of your project.}`);
-    }
   }
   const isRemote = token !== "";
+  if (!isRemote && !argv.silent) {
+    logger.warn(localStateWarning);
+  }
 
   // Check if template was specified by the user
   let template = "";
@@ -138,7 +159,7 @@ This means that your Terraform state file will be stored locally on disk in a fi
   const tfVersion = await getTerraformVersion();
   if (tfVersion && semver.lt(tfVersion, "1.1.0") && isRemote) {
     throw Errors.Usage(
-      `Terraform version ${tfVersion} is not supported for remote configuration. We use the CloudBackend to configure the connection to Terraform Cloud, which is only supported in Terraform 1.1 and higher. Please upgrade to version 1.1.0 or higher or use the local mode by passing --local (afterwards you can use the RemoteBackend to work with Terraform Cloud without upgrading your Terraform version.`,
+      `Terraform version ${tfVersion} is not supported for remote configuration. We use the CloudBackend to configure the connection to Terraform Cloud, which is only supported in Terraform 1.1 and higher. Please upgrade to version 1.1.0 or higher or use local state by omitting --cloud and --tfe-hostname (afterwards you can use the RemoteBackend to work with Terraform Cloud without upgrading your Terraform version).`,
     );
   }
 
@@ -179,7 +200,7 @@ This means that your Terraform state file will be stored locally on disk in a fi
     fromTerraformProject = undefined;
   }
 
-  if (!argv.local && useTerraformCloud) {
+  if (useTerraformCloud) {
     if (!("OrganizationName" in projectInfo)) {
       throw new Error(`Missing organization name in project info`);
     }
@@ -413,24 +434,9 @@ async function gatherInfo(
       default: projectDescriptionDefault,
     }));
 
-  const useTerraformEnterprise =
-    token != "" && terraformRemoteHostname != tfcHostname;
-
-  let useTerraformCloud = false;
-  if (token != "") {
-    // We only ask this question if a --tfe-hostname is not provided explicitly
-    // Otherwise, we take it as a signal that the user wants to use Terraform Enterprise.
-    if (terraformRemoteHostname === tfcHostname) {
-      useTerraformCloud = await confirm({
-        message: "Would you like to use Terraform Cloud?",
-        default: true,
-      });
-    }
-  }
-
-  // Either the user answers yes to using Terraform Cloud,
-  // or we've skipped asking the question, but we've inferred that the user wants to use Terraform Enterprise.
-  const isRemote = useTerraformCloud || useTerraformEnterprise;
+  // A token is only obtained when a remote backend was explicitly requested
+  // with --cloud or --tfe-hostname, so no further confirmation is needed.
+  const isRemote = token != "";
 
   const project: Project = {
     Name: projectNameInfo,

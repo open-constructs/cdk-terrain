@@ -112,3 +112,18 @@ describe("init --from-terraform-project guard", () => {
     );
   });
 });
+
+describe("init backend flag guard", () => {
+  beforeEach(() => mockRunInit.mockReset());
+
+  it.each([
+    ["--cloud", { local: true, cloud: true }],
+    ["--tfe-hostname", { local: true, tfeHostname: "tfe.example.com" }],
+  ] as const)("rejects --local combined with %s", async (_flag, flags) => {
+    await expect(init({ ...flags })).rejects.toMatchObject({
+      __type: "Usage",
+      message: expect.stringContaining("mutually exclusive"),
+    });
+    expect(mockRunInit).not.toHaveBeenCalled();
+  });
+});
