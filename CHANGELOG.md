@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.25.4](https://github.com/open-constructs/cdk-terrain/compare/v0.25.3...v0.25.4) (2026-12-28)
+
+
+### Features
+
+* **cli:** use local state by default for init ([#702](https://github.com/open-constructs/cdk-terrain/issues/702)) ([3f54227](https://github.com/open-constructs/cdk-terrain/commit/3f542271f55bcd813b5fd7366dcffe4f08402c5e))
+
+
+### Bug Fixes
+
+* **lib:** pin symlink mode to 0777 in canonical hash and zip archive ([#677](https://github.com/open-constructs/cdk-terrain/issues/677)) ([97c5ddc](https://github.com/open-constructs/cdk-terrain/commit/97c5ddc34a0acb60ef234f98bd1a7090111c39ca))
+
+
+### Miscellaneous Chores
+
+* npm-check-updates && pnpm update ([#435](https://github.com/open-constructs/cdk-terrain/issues/435)) ([d06bb31](https://github.com/open-constructs/cdk-terrain/commit/d06bb311e29e84afb95fa0dcdf3a0c0b4d106f01))
+
 ## [0.25.3](https://github.com/open-constructs/cdk-terrain/compare/v0.25.2...v0.25.3) (2026-12-19)
 
 
