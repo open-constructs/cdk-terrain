@@ -62,6 +62,13 @@
     "tools/generate-function-bindings": {
       "project": ["scripts/**/*.ts"]
     },
+    "tools/wasi": {
+      "entry": ["scripts/*.mjs"],
+      "ignoreDependencies": [
+        // Loaded at runtime by the fixture app, never statically imported.
+        "@cdktn/provider-null"
+      ]
+    },
     "tools/documentation-generation": {
       "entry": ["generate-documentation.js"],
       "ignoreDependencies": [

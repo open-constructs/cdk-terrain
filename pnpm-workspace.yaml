@@ -4,6 +4,7 @@ packages:
   - 'examples/**'
   - 'tools/generate-function-bindings'
   - 'tools/documentation-generation'
+  - 'tools/wasi'
 
 allowBuilds:
   '@parcel/watcher': false

@@ -1,0 +1,4 @@
+{
+  "language": "typescript",
+  "app": "node bin/demo-app.ts"
+}

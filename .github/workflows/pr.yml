@@ -91,6 +91,18 @@ jobs:
       concurrency_group_prefix: pr
     secrets: inherit
 
+  wasi_integration_test:
+    name: "WASI Integration Tests - PR"
+    # Runs independently of the build and unit test jobs. It builds its own
+    # component in its own container.
+    needs: [ci_label_filter]
+    # `ci/unit-only` does not skip this job. Use `ci/skip-wasi-integration`.
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'ci/skip-wasi-integration') }}
+    uses: ./.github/workflows/wasi-integration.yml
+    with:
+      concurrency_group_prefix: pr
+    secrets: inherit
+
   results:
     if: ${{ always() }}
     runs-on: ubuntu-latest
@@ -105,6 +117,7 @@ jobs:
         examples,
         integration_test,
         provider_integration_test,
+        wasi_integration_test,
       ]
     steps:
       - run: exit 1
