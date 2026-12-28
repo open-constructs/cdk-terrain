@@ -139,6 +139,89 @@ describe("canonical asset hash scheme", () => {
       fs.rmSync(otherDir, { recursive: true, force: true });
     },
   );
+
+  test("symlink permission bits do not affect canonical hash or archive bytes (#676)", () => {
+    fs.mkdirSync(path.join(srcDir, "target-dir"));
+    fs.writeFileSync(path.join(srcDir, "target-dir", "a.txt"), "content");
+    const linkPath = path.join(srcDir, "link");
+    // Use a junction on win32 so the test runs without Developer Mode;
+    // lstatSync().isSymbolicLink() is true on all platforms.
+    if (process.platform === "win32") {
+      fs.symlinkSync(path.join(srcDir, "target-dir"), linkPath, "junction");
+    } else {
+      fs.symlinkSync("target-dir", linkPath);
+    }
+
+    const withLinkPerm = <T>(perm: number, fn: () => T): T => {
+      const originalLstat = fs.lstatSync;
+      const spy = jest.spyOn(fs, "lstatSync").mockImplementation(((
+        p: fs.PathLike,
+        opts?: any,
+      ) => {
+        const st = originalLstat.call(fs, p, opts) as fs.Stats;
+        if (path.resolve(String(p)) === path.resolve(linkPath)) {
+          return Object.assign(Object.create(Object.getPrototypeOf(st)), st, {
+            mode: (st.mode & ~0o7777) | perm,
+          });
+        }
+        return st;
+      }) as typeof fs.lstatSync);
+      try {
+        return fn();
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    // macOS (0o755 with default 0o022 umask), Linux (always 0o777), and
+    // restrictive umask (0o700) must all hash identically.
+    const macDirHash = withLinkPerm(0o755, () => canonical(srcDir));
+    const linuxDirHash = withLinkPerm(0o777, () => canonical(srcDir));
+    const strictDirHash = withLinkPerm(0o700, () => canonical(srcDir));
+    expect(macDirHash).toBe(linuxDirHash);
+    expect(strictDirHash).toBe(linuxDirHash);
+
+    const macArchiveHash = withLinkPerm(0o755, () => canonicalArchive(srcDir));
+    const linuxArchiveHash = withLinkPerm(0o777, () =>
+      canonicalArchive(srcDir),
+    );
+    expect(macArchiveHash).toBe(linuxArchiveHash);
+
+    // Emitted zip bytes must also match across OS link modes, with S_IFLNK | 0o777
+    // written into the zip central directory external attributes.
+    const outDir = createTempDir();
+    try {
+      const macZip = path.join(outDir, "mac.zip");
+      const linuxZip = path.join(outDir, "linux.zip");
+      withLinkPerm(0o755, () => archiveSync(srcDir, macZip));
+      withLinkPerm(0o777, () => archiveSync(srcDir, linuxZip));
+
+      const macBytes = fs.readFileSync(macZip);
+      const linuxBytes = fs.readFileSync(linuxZip);
+      expect(macBytes.equals(linuxBytes)).toBe(true);
+
+      // Parse the central directory header for "link" and verify external attrs.
+      const cdSig = Buffer.from([0x50, 0x4b, 0x01, 0x02]);
+      let offset = 0;
+      let linkModeFromZip: number | undefined;
+      while ((offset = macBytes.indexOf(cdSig, offset)) !== -1) {
+        const nameLen = macBytes.readUInt16LE(offset + 28);
+        const name = macBytes.toString(
+          "utf8",
+          offset + 46,
+          offset + 46 + nameLen,
+        );
+        if (name === "link") {
+          linkModeFromZip = macBytes.readUInt32LE(offset + 38) >>> 16;
+          break;
+        }
+        offset += 4;
+      }
+      expect(linkModeFromZip).toBe(0o120777);
+    } finally {
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("canonical archive hashing tracks the emitted ZIP", () => {
