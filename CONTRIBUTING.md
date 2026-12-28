@@ -361,7 +361,7 @@ $ export CDKTF_DIST=$(pwd)/dist
 ```shell
 $ mkdir ~/my-local-cdktn-example
 $ cd ~/my-local-cdktn-example
-$ cdktn init --template typescript --local
+$ cdktn init --template typescript
 ```
 
 Please note, that this will reference the built packages in `$CDKTF_DIST`. This means, it will reflect code changes only after repeating `pnpm build && pnpm package` and running an explicit `pnpm install` again.

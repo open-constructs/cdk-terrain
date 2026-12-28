@@ -102,9 +102,18 @@ describe("init backend options", () => {
     ["missing", ["--tfe-hostname"]],
     ["empty", ["--tfe-hostname="]],
     ["whitespace-only", ["--tfe-hostname", "   "]],
-  ])("rejects a %s --tfe-hostname value", (_label, args) => {
+    [
+      "repeated",
+      ["--tfe-hostname", "a.example.com", "--tfe-hostname", "b.example.com"],
+    ],
+  ])("rejects a %s --tfe-hostname value with a Usage error", (_label, args) => {
     expect(() => parseInit(args)).toThrow(
-      "--tfe-hostname requires a non-empty hostname",
+      expect.objectContaining({
+        __type: "Usage",
+        message: expect.stringContaining(
+          "requires a single, non-empty hostname",
+        ),
+      }),
     );
   });
 

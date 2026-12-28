@@ -28,6 +28,23 @@ function applyDeprecatedLocal(argv: Record<string, any>) {
   }
 }
 
+// A middleware and not `coerce`: yargs rethrows errors from `coerce` as its own
+// YError, which would report this usage error as a crash.
+function rejectInvalidTfeHostname(argv: Record<string, any>) {
+  const hostname = argv["tfe-hostname"];
+  if (hostname === undefined) {
+    return;
+  }
+  // a repeated option is parsed to an array
+  if (typeof hostname !== "string" || hostname.trim() === "") {
+    // the command handler never runs, so it can not set the scope itself
+    Errors.setScope("init");
+    throw Errors.Usage(
+      "--tfe-hostname (or CDKTF_TFE_HOSTNAME) requires a single, non-empty hostname.",
+    );
+  }
+}
+
 class Command extends BaseCommand {
   public readonly command = "init";
   public readonly describe = "Create a new cdktn project from a template.";
@@ -78,6 +95,7 @@ class Command extends BaseCommand {
       })
       .middleware(applyDeprecatedCdktfVersion)
       .middleware(applyDeprecatedLocal)
+      .middleware(rejectInvalidTfeHostname)
       .conflicts("local", ["cloud", "tfe-hostname"])
       .conflicts("cloud", ["tfe-hostname"])
       .option("from-terraform-project", {
@@ -104,12 +122,6 @@ class Command extends BaseCommand {
       .option("tfe-hostname", {
         type: "string",
         desc: "The hostname of the Terraform Enterprise instance to use for remote state storage",
-        coerce: (hostname: unknown) => {
-          if (typeof hostname !== "string" || hostname.trim() === "") {
-            throw Errors.Usage("--tfe-hostname requires a non-empty hostname.");
-          }
-          return hostname;
-        },
       });
 
   public async handleCommand(argv: any) {
