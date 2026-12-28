@@ -11,9 +11,8 @@ const cdktfBin = path.resolve(cdktnCliRoot, cdktnCliPkg.bin.cdktn);
 const cdktfDist = path.join(__dirname, "../../../../../dist");
 
 describeIfDistExists(__dirname)("init command", () => {
-  it("accepts no as a reasonable answer to using remote terraform", async () => {
+  it("defaults to local state without prompting to use remote terraform", async () => {
     await mkdtemp(async (cwd) => {
-      const input = "n\n";
       const result = await execa(
         cdktfBin,
         [
@@ -28,7 +27,6 @@ describeIfDistExists(__dirname)("init command", () => {
         {
           stdio: "pipe",
           cwd,
-          input,
         },
       );
       // stderr may only contain npm warnings
@@ -43,6 +41,9 @@ describeIfDistExists(__dirname)("init command", () => {
         `opening webpage using your browser.`,
       );
       expect(result.stdout).not.toContain(`Detected Terraform Cloud token.`);
+      expect(result.stdout).toContain(
+        "⚠ Using local state (terraform.<stack>.tfstate).",
+      );
     });
   }, 30_000);
 });

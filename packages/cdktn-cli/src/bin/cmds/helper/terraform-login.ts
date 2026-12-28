@@ -41,14 +41,11 @@ export class TerraformLogin {
     // Describe the command
     console.log(chalkColour`{greenBright Welcome to CDK Terrain!}
 
-By default, cdktn allows you to manage the state of your stacks using Terraform Cloud for free.
 cdktn will request an API token for ${this.tfeHostname} using your browser.
 
 If login is successful, cdktn will store the token in plain text in
 the following file for use by subsequent Terraform commands:
     {whiteBright ${terraformCredentialsFilePath}}
-
-{yellow Note: The local storage mode isn't recommended for storing the state of your stacks.}
 `);
 
     let isLogin = false;
