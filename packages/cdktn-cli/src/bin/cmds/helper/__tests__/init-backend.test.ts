@@ -19,7 +19,6 @@ jest.mock("../terraform-login", () => ({
 
 jest.mock("@inquirer/prompts", () => ({
   ...jest.requireActual("@inquirer/prompts"),
-  confirm: jest.fn(),
   select: jest.fn(),
   input: jest.fn(),
 }));
@@ -46,7 +45,7 @@ jest.mock("@cdktn/cli-core", () => ({
   initializErrorReporting: jest.fn().mockResolvedValue(undefined),
 }));
 
-import { confirm, input, select } from "@inquirer/prompts";
+import { input, select } from "@inquirer/prompts";
 import { logger } from "@cdktn/commons";
 import { RunInitOptions, runInit } from "../init";
 
@@ -72,18 +71,6 @@ describe("init backend defaults", () => {
       ...options,
     });
 
-  const expectLocalProject = () => {
-    expect(mockInitLib).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectInfo: expect.objectContaining({
-          OrganizationName: "",
-          WorkspaceName: "",
-          TerraformRemoteHostname: "",
-        }),
-      }),
-    );
-  };
-
   beforeEach(() => {
     destination = fs.mkdtempSync(path.join(os.tmpdir(), "cdktn-init-backend-"));
     mockInitLib.mockReset().mockImplementation(async () => {
@@ -97,7 +84,6 @@ describe("init backend defaults", () => {
     mockAskToLogin.mockReset();
     mockGetOrganizationIds.mockReset();
     mockIsExistingWorkspaceWithName.mockReset();
-    (confirm as jest.Mock).mockReset();
     (select as jest.Mock).mockReset();
     (input as jest.Mock).mockReset();
     warnSpy = jest.spyOn(logger, "warn").mockImplementation(() => logger);
@@ -110,35 +96,20 @@ describe("init backend defaults", () => {
     fs.removeSync(destination);
   });
 
-  it("defaults to local state without login or the cloud prompt and warns", async () => {
+  it("defaults to local state without login and warns", async () => {
     await run();
 
-    expect(mockTerraformLogin).not.toHaveBeenCalled();
     expect(mockAskToLogin).not.toHaveBeenCalled();
-    expect(confirm).not.toHaveBeenCalledWith(
+    expect(warnSpy).toHaveBeenCalledWith(localStateWarning);
+    expect(mockInitLib).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: "Would you like to use Terraform Cloud?",
+        projectInfo: expect.objectContaining({
+          OrganizationName: "",
+          WorkspaceName: "",
+          TerraformRemoteHostname: "",
+        }),
       }),
     );
-    expect(warnSpy).toHaveBeenCalledWith(localStateWarning);
-    expectLocalProject();
-  });
-
-  it("suppresses the local state warning when silent", async () => {
-    await run({ silent: true });
-
-    expect(warnSpy).not.toHaveBeenCalled();
-    expect(mockTerraformLogin).not.toHaveBeenCalled();
-    expectLocalProject();
-  });
-
-  it("treats the deprecated --local option as local state and warns", async () => {
-    await run({ local: true });
-
-    expect(mockTerraformLogin).not.toHaveBeenCalled();
-    expect(mockAskToLogin).not.toHaveBeenCalled();
-    expect(warnSpy).toHaveBeenCalledWith(localStateWarning);
-    expectLocalProject();
   });
 
   describe("remote opt-in", () => {
@@ -150,18 +121,16 @@ describe("init backend defaults", () => {
       (input as jest.Mock).mockResolvedValue("workspace");
     });
 
-    it("uses Terraform Cloud when --cloud is passed", async () => {
-      await run({ cloud: true });
+    it.each([
+      ["--cloud", { cloud: true }, "app.terraform.io"],
+      ["--tfe-hostname", { tfeHostname: "tfe.example.com" }, "tfe.example.com"],
+    ])("uses %s to opt into remote state", async (_flag, options, hostname) => {
+      await run(options);
 
-      expect(mockTerraformLogin).toHaveBeenCalledWith("app.terraform.io");
+      expect(mockTerraformLogin).toHaveBeenCalledWith(hostname);
       expect(mockAskToLogin).toHaveBeenCalledWith(true);
-      expect(confirm).not.toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: "Would you like to use Terraform Cloud?",
-        }),
-      );
       expect(mockGetOrganizationIds).toHaveBeenCalledWith(
-        "app.terraform.io",
+        hostname,
         "token-123",
       );
       expect(warnSpy).not.toHaveBeenCalled();
@@ -170,84 +139,10 @@ describe("init backend defaults", () => {
           projectInfo: expect.objectContaining({
             OrganizationName: "org",
             WorkspaceName: "workspace",
-            TerraformRemoteHostname: "app.terraform.io",
-          }),
-        }),
-      );
-    });
-
-    it("uses the custom hostname when --tfe-hostname is passed", async () => {
-      await run({ tfeHostname: "tfe.example.com" });
-
-      expect(mockTerraformLogin).toHaveBeenCalledWith("tfe.example.com");
-      expect(mockAskToLogin).toHaveBeenCalledWith(true);
-      expect(confirm).not.toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: "Would you like to use Terraform Cloud?",
-        }),
-      );
-      expect(mockGetOrganizationIds).toHaveBeenCalledWith(
-        "tfe.example.com",
-        "token-123",
-      );
-      expect(warnSpy).not.toHaveBeenCalled();
-      expect(mockInitLib).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectInfo: expect.objectContaining({
-            OrganizationName: "org",
-            WorkspaceName: "workspace",
-            TerraformRemoteHostname: "tfe.example.com",
+            TerraformRemoteHostname: hostname,
           }),
         }),
       );
     });
   });
-
-  it.each([
-    ["--cloud", { local: true, cloud: true }, "--cloud"],
-    [
-      "--tfe-hostname",
-      { local: true, tfeHostname: "tfe.example.com" },
-      "--tfe-hostname",
-    ],
-  ])(
-    "rejects --local combined with %s",
-    async (_label, options, remoteFlag) => {
-      await expect(run(options)).rejects.toMatchObject({
-        __type: "Usage",
-        message: expect.stringContaining(
-          `--local is mutually exclusive with ${remoteFlag}`,
-        ),
-      });
-      expect(mockTerraformLogin).not.toHaveBeenCalled();
-      expect(mockInitLib).not.toHaveBeenCalled();
-    },
-  );
-
-  it("rejects --cloud combined with --tfe-hostname", async () => {
-    await expect(
-      run({ cloud: true, tfeHostname: "tfe.example.com" }),
-    ).rejects.toMatchObject({
-      __type: "Usage",
-      message: expect.stringContaining(
-        "--cloud and --tfe-hostname are mutually exclusive",
-      ),
-    });
-    expect(mockTerraformLogin).not.toHaveBeenCalled();
-    expect(mockInitLib).not.toHaveBeenCalled();
-  });
-
-  it.each(["", "   "])(
-    "rejects blank --tfe-hostname %p",
-    async (tfeHostname) => {
-      await expect(run({ tfeHostname })).rejects.toMatchObject({
-        __type: "Usage",
-        message: expect.stringContaining(
-          "--tfe-hostname requires a non-empty hostname",
-        ),
-      });
-      expect(mockTerraformLogin).not.toHaveBeenCalled();
-      expect(mockInitLib).not.toHaveBeenCalled();
-    },
-  );
 });

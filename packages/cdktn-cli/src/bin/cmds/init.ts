@@ -104,6 +104,12 @@ class Command extends BaseCommand {
       .option("tfe-hostname", {
         type: "string",
         desc: "The hostname of the Terraform Enterprise instance to use for remote state storage",
+        coerce: (hostname: unknown) => {
+          if (typeof hostname !== "string" || hostname.trim() === "") {
+            throw Errors.Usage("--tfe-hostname requires a non-empty hostname.");
+          }
+          return hostname;
+        },
       });
 
   public async handleCommand(argv: any) {

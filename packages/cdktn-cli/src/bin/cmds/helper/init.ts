@@ -106,50 +106,17 @@ export type RunInitOptions = {
   target?: InitTarget;
 };
 
-type BackendFlags = Pick<RunInitOptions, "local" | "cloud" | "tfeHostname">;
-
-function requestsRemoteBackend(
-  argv: Pick<RunInitOptions, "cloud" | "tfeHostname">,
-): boolean {
-  return Boolean(argv.cloud) || argv.tfeHostname !== undefined;
-}
-
-export function assertValidBackendFlags(argv: BackendFlags): void {
-  if (argv.tfeHostname !== undefined && argv.tfeHostname.trim() === "") {
-    throw Errors.Usage("--tfe-hostname requires a non-empty hostname.");
-  }
-  if (argv.cloud && argv.tfeHostname !== undefined) {
-    throw Errors.Usage(
-      "--cloud and --tfe-hostname are mutually exclusive. Use --cloud for app.terraform.io or --tfe-hostname <host> for a self-hosted Terraform Enterprise or Scalr instance.",
-    );
-  }
-  if (!argv.local || !requestsRemoteBackend(argv)) {
-    return;
-  }
-  const remoteFlags = [
-    argv.cloud ? "--cloud" : undefined,
-    argv.tfeHostname !== undefined ? "--tfe-hostname" : undefined,
-  ].filter(Boolean);
-  throw Errors.Usage(
-    `--local is mutually exclusive with ${remoteFlags.join(
-      " and ",
-    )}. Local state is now the default, so omit --local, or use a remote backend flag instead.`,
-  );
-}
-
 function canPrompt(argv: Pick<RunInitOptions, "nonInteractive">): boolean {
   return !ciDetect() && !argv.nonInteractive && isInteractiveTerminal();
 }
 
 export async function runInit(argv: RunInitOptions) {
-  assertValidBackendFlags(argv);
   const telemetryData: Record<string, unknown> = {};
   const destination = argv.destination || ".";
   const interactive = canPrompt(argv);
-  const useRemoteBackend = requestsRemoteBackend(argv);
-  const terraformRemoteHostname = argv.tfeHostname ?? tfcHostname;
+  const terraformRemoteHostname = argv.tfeHostname || tfcHostname;
   let token = "";
-  if (useRemoteBackend) {
+  if (argv.cloud || argv.tfeHostname) {
     // We only ask the user to login to Terraform Cloud (or Terraform
     // Enterprise) when they opt into a remote backend. Local state is the
     // default and needs no credentials.

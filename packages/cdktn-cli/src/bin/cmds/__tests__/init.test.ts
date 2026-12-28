@@ -99,6 +99,16 @@ describe("init backend options", () => {
   });
 
   it.each([
+    ["missing", ["--tfe-hostname"]],
+    ["empty", ["--tfe-hostname="]],
+    ["whitespace-only", ["--tfe-hostname", "   "]],
+  ])("rejects a %s --tfe-hostname value", (_label, args) => {
+    expect(() => parseInit(args)).toThrow(
+      "--tfe-hostname requires a non-empty hostname",
+    );
+  });
+
+  it.each([
     ["--cloud", ["--local", "--cloud"]],
     ["--tfe-hostname", ["--local", "--tfe-hostname", "tfe.example.com"]],
   ])("rejects --local combined with %s", (_flag, args) => {
