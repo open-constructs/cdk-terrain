@@ -29,6 +29,7 @@ import {
 import { CANONICAL_ASSET_HASHES } from "./features";
 import { ExcludeIgnoreStrategy, IIgnoreStrategy } from "./ignore-strategy";
 import { copySync, hashPath } from "./private/fs";
+import { sharesByKey } from "./private/staged-artifacts";
 
 // A resolved hash is used verbatim as a path segment (see `TerraformAsset.path`),
 // so it may only contain characters that are always safe there.
@@ -128,6 +129,60 @@ function hashCacheFor(root: IConstruct): Map<string, string> {
     hashCachesByRoot.set(root, cache);
   }
   return cache;
+}
+
+/**
+ * An eager `OUTPUT` build. Assets in one synth with matching build keys share
+ * one instance; a keyless build is held by its single asset. The scratch
+ * directory outlives the build until the last holder has packed from it or
+ * dropped it.
+ */
+interface SharedBuild {
+  readonly scratch: string;
+  readonly produced: string;
+  readonly outputType: BundleOutputType;
+  readonly baseHash: string;
+  /** Assets still holding the build; the last release removes the scratch. */
+  refs: number;
+  /** Registry entry to retire on the last release; set for every keyed build. */
+  readonly registry?: { map: Map<string, SharedBuild>; key: string };
+}
+
+/**
+ * Keyed `OUTPUT` builds of this synth, per construct-tree root, so assets with
+ * the same bundlerKey, source, ignore settings, `extraHash` and packaging run
+ * a keyed bundler once. An entry for an asset that never stages stays until
+ * the root is collected. Scoped to the root for the same reason as
+ * {@link hashCachesByRoot}.
+ */
+const sharedBuildsByRoot = new WeakMap<IConstruct, Map<string, SharedBuild>>();
+
+/** The shared-build registry scoped to a construct-tree root. */
+function sharedBuildsFor(root: IConstruct): Map<string, SharedBuild> {
+  let builds = sharedBuildsByRoot.get(root);
+  if (!builds) {
+    builds = new Map();
+    sharedBuildsByRoot.set(root, builds);
+  }
+  return builds;
+}
+
+/**
+ * Identity of keyless bundler instances, so the same instance matches itself
+ * and two instances never match. Held weakly: no property is added to the
+ * user's bundler and the entry dies with it.
+ */
+const bundlerIds = new WeakMap<IAssetBundler, number>();
+let nextBundlerId = 0;
+
+/** Stable number identifying a bundler instance. */
+function bundlerId(bundler: IAssetBundler): number {
+  let id = bundlerIds.get(bundler);
+  if (id === undefined) {
+    id = nextBundlerId++;
+    bundlerIds.set(bundler, id);
+  }
+  return id;
 }
 
 /**
@@ -267,6 +322,8 @@ export class AssetStaging extends Construct implements IAsset {
   private readonly hasExclusions: boolean;
   private readonly hashCache: Map<string, string>;
   private readonly bundler?: IAssetBundler;
+  private readonly assetHashType?: AssetHashType;
+  private readonly customAssetHash: boolean;
 
   /**
    * Whether the `canonicalAssetHashes` feature flag is enabled. Besides
@@ -277,20 +334,17 @@ export class AssetStaging extends Construct implements IAsset {
   private readonly canonicalAssetHashes: boolean;
 
   /**
-   * Output of an eager `OUTPUT`-hash build, carried to `stage()` for reuse.
+   * This asset's hold on an eager `OUTPUT` build, which may be shared.
+   * `stage()` packs from it and releases the hold.
    *
    * Undefined on every other path, where the build is deferred or absent.
    */
-  private eagerBuild?: {
-    readonly scratch: string;
-    readonly produced: string;
-    readonly outputType: BundleOutputType;
-  };
+  private eagerBuild?: SharedBuild;
 
   /**
-   * Set once `stage()` has run, so a second call cannot rebuild. An eager
-   * `OUTPUT` build is captured at construction and consumed by the first
-   * `stage()`; without this guard a second call would fall through to the
+   * Set once `stage()` has run, or once the eager build is discarded in favor
+   * of a copy, so a second call cannot rebuild. An eager `OUTPUT` build is
+   * captured at construction and consumed by the first `stage()`; without this guard a second call would fall through to the
    * deferred build path and stage bytes that no longer match the hash.
    */
   private staged = false;
@@ -308,6 +362,8 @@ export class AssetStaging extends Construct implements IAsset {
     this.isDirectory = props.packaging.producesDirectory;
     this.hashCache = hashCacheFor(this.node.root);
     this.bundler = props.bundler;
+    this.assetHashType = props.assetHashType;
+    this.customAssetHash = props.assetHash !== undefined;
     this.canonicalAssetHashes = !!this.node.tryGetContext(
       CANONICAL_ASSET_HASHES,
     );
@@ -360,7 +416,7 @@ export class AssetStaging extends Construct implements IAsset {
         // skippability (#380); every other case hashes the source verbatim.
         const baseHash =
           this.bundler && assetHashType === AssetHashType.OUTPUT
-            ? this.hashOutput(canonical, archive)
+            ? this.hashOutput(canonical, archive, extraHash)
             : this.hashSource(canonical, archive);
 
         // For SOURCE, folding in bundlerKey is the only way build identity
@@ -385,6 +441,74 @@ export class AssetStaging extends Construct implements IAsset {
         // Out-of-range value from a non-TypeScript caller.
         throw assetHashTypeUnknown(id, assetHashType);
     }
+  }
+
+  /**
+   * Key under which assets in one synth produce the same staged artifact, or
+   * undefined when the asset must never share one.
+   *
+   * Everything that can change the staged bytes is part of it: the hash, the
+   * packaging, the source path, the ignore settings, the hash scheme and the
+   * bundler. An `OUTPUT`-hashed bundler build leaves the bundler out under
+   * canonical hashing, because that hash covers the built entries' names,
+   * modes and bytes; the legacy hash covers file contents only, so there the
+   * bundler stays in the key. Symlink handling is not part of the key:
+   * core never follows links, and both assets read one filesystem in one synth.
+   *
+   * @param packagingId - names the packaging, and the file name for a
+   *   non-directory one
+   * @internal
+   */
+  public _matchKey(packagingId: string): string | undefined {
+    // Without a cacheKey the ignore behavior cannot be compared.
+    if (this.ignoreStrategy.cacheKey === undefined) {
+      return undefined;
+    }
+    let bundler: string | null = "none";
+    if (this.bundler) {
+      if (
+        this.assetHashType === AssetHashType.OUTPUT &&
+        this.canonicalAssetHashes
+      ) {
+        bundler = null;
+      } else if (sharesByKey(this.bundler)) {
+        bundler = `key:${this.bundler.bundlerKey}`;
+      } else {
+        bundler = `instance:${bundlerId(this.bundler)}`;
+      }
+    }
+    return JSON.stringify({
+      assetHash: this.assetHash,
+      packaging: packagingId,
+      sourcePath: path.resolve(this.sourcePath),
+      ignore: this.ignoreStrategy.cacheKey,
+      canonical: this.canonicalAssetHashes,
+      bundler,
+    });
+  }
+
+  /**
+   * Whether an artifact this asset reuses from an earlier synth can be shared
+   * with other assets. Only a computed hash with a `bundlerKey` covers every
+   * build input; a keyless bundler or a caller-supplied `assetHash` can match
+   * a stale artifact, which must stay confined to the asset's own folder.
+   *
+   * @internal
+   */
+  public get _sharesReusedArtifact(): boolean {
+    return !this.customAssetHash && !!this.bundler && sharesByKey(this.bundler);
+  }
+
+  /**
+   * Release this asset's hold on the eager `OUTPUT` build, for an asset whose
+   * artifact is copied from an earlier one instead of staged. The build may be
+   * shared; the last release removes its scratch directory.
+   *
+   * @internal
+   */
+  public _discardEagerBuild(): void {
+    this.releaseEagerBuild();
+    this.staged = true;
   }
 
   /**
@@ -429,28 +553,116 @@ export class AssetStaging extends Construct implements IAsset {
    * Build the bundler's output eagerly and hash the built artifact.
    *
    * The output is stashed for `stage()` to reuse, so the build is not
-   * repeated. It is hashed verbatim: `exclude` filters the source a bundler
-   * reads, not the artifact it produces.
+   * repeated, and a keyed bundler's build is shared with every asset of this
+   * synth that has the same build key (see {@link sharedBuildKey}). It is
+   * hashed verbatim: `exclude` filters the source a bundler reads, not the
+   * artifact it produces.
    */
-  private hashOutput(canonical: boolean, archive: boolean): string {
+  private hashOutput(
+    canonical: boolean,
+    archive: boolean,
+    extraHash: string | undefined,
+  ): string {
+    const buildKey = this.sharedBuildKey(canonical, archive, extraHash);
+    const builds = sharedBuildsFor(this.node.root);
+    const shared = buildKey !== undefined ? builds.get(buildKey) : undefined;
+    if (shared) {
+      shared.refs++;
+      this.eagerBuild = shared;
+      return shared.baseHash;
+    }
+
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "cdktn-bundle-"));
-    // Registered so the exit sweep reclaims it if stage() never runs for an
-    // unsynthesized stack; stage() removes and unregisters it otherwise.
+    // The exit sweep reclaims it if no holder ever stages it; otherwise the
+    // last release through stage() removes and unregisters it.
     registerStrandedScratch(scratch);
     try {
       const { produced, outputType } = this.runBundle(scratch);
-      this.eagerBuild = { scratch, produced, outputType };
       // A single-file artifact is hashed as a file (no archive framing); a
       // directory is hashed as the packaged tree would be.
       const isFile = outputType === BundleOutputType.FILE;
-      return hashPath(produced, { canonical, archive: archive && !isFile });
+      const baseHash = hashPath(produced, {
+        canonical,
+        archive: archive && !isFile,
+      });
+      // Stored only once the build and its hash succeeded, so a failure is
+      // never offered to a later asset.
+      const build: SharedBuild = {
+        scratch,
+        produced,
+        outputType,
+        baseHash,
+        refs: 1,
+        registry:
+          buildKey !== undefined ? { map: builds, key: buildKey } : undefined,
+      };
+      if (buildKey !== undefined) {
+        builds.set(buildKey, build);
+      }
+      this.eagerBuild = build;
+      return baseHash;
     } catch (e) {
-      // The build failed before `eagerBuild` was set, so stage() can never
-      // reach this scratch to clean it. Reclaim it now rather than leaving a
-      // potentially large tree (node_modules, build caches) to the exit sweep.
+      // The build or its hash failed before `eagerBuild` was set, so stage()
+      // can never reach this scratch to clean it. Reclaim it now rather than
+      // leaving a potentially large tree (node_modules, build caches) to the
+      // exit sweep.
       this.cleanupScratch(scratch);
       throw e;
     }
+  }
+
+  /**
+   * Key under which assets of this synth may share one eager `OUTPUT` build,
+   * or undefined when this asset must build for itself.
+   *
+   * Only a bundler with a `bundlerKey` and an ignore strategy with a
+   * `cacheKey` can state that equal inputs give equal builds. The key covers
+   * what moves the build or how its result is validated and hashed: bundler,
+   * source, ignore settings (and whether the bundler reads a filtered copy),
+   * hash scheme, `archive` hashing, file name, packaging shape and
+   * `extraHash`. The stack salt is not in it; each asset
+   * folds it into its own final hash. A bundler that is not shared by key (see
+   * `sharesByKey`) never has a key.
+   */
+  private sharedBuildKey(
+    canonical: boolean,
+    archive: boolean,
+    extraHash: string | undefined,
+  ): string | undefined {
+    const bundler = this.bundler;
+    const ignore = this.ignoreStrategy.cacheKey;
+    if (!bundler || !sharesByKey(bundler) || ignore === undefined) {
+      return undefined;
+    }
+    return JSON.stringify({
+      bundlerKey: bundler.bundlerKey,
+      extraHash: extraHash ?? null,
+      sourcePath: path.resolve(this.sourcePath),
+      ignore,
+      hasExclusions: this.hasExclusions,
+      canonical,
+      archive,
+      outputFileName: bundler.outputFileName ?? null,
+      producesDirectory: this.packaging.producesDirectory,
+      acceptsDirectorySource: this.packaging.acceptsDirectorySource,
+      extension: this.packaging.extension,
+    });
+  }
+
+  /**
+   * Give up this asset's hold on its eager build; the last holder removes the
+   * scratch directory.
+   */
+  private releaseEagerBuild(): void {
+    const build = this.eagerBuild;
+    this.eagerBuild = undefined;
+    if (!build || --build.refs > 0) {
+      return;
+    }
+    if (build.registry?.map.get(build.registry.key) === build) {
+      build.registry.map.delete(build.registry.key);
+    }
+    this.cleanupScratch(build.scratch);
   }
 
   /**
@@ -591,15 +803,15 @@ export class AssetStaging extends Construct implements IAsset {
       return;
     }
 
-    // `OUTPUT` hashing already built the artifact in the constructor; package
-    // that exact result and clean up its scratch, rather than building twice.
+    // `OUTPUT` hashing already built the artifact, in this asset's or an
+    // earlier sharer's constructor; package that exact result and release this
+    // asset's hold on it (the last release removes the scratch), rather than
+    // building twice.
     if (this.eagerBuild) {
-      const { scratch, produced } = this.eagerBuild;
-      this.eagerBuild = undefined;
       try {
-        this.packBundlerOutput(produced, targetPath);
+        this.packBundlerOutput(this.eagerBuild.produced, targetPath);
       } finally {
-        this.cleanupScratch(scratch);
+        this.releaseEagerBuild();
       }
       return;
     }
