@@ -1,8 +1,16 @@
 // Copyright (c) HashiCorp, Inc
 // SPDX-License-Identifier: MPL-2.0
+import { IConstruct } from "constructs";
 import { IForeignTokenResolver, IResolveContext } from "../resolvable";
 
 const glob = global as any;
+
+/**
+ * Returns the resolvers registered on the stack that owns `scope`.
+ */
+export type ScopedForeignTokenResolverLookup = (
+  scope: IConstruct,
+) => readonly IForeignTokenResolver[];
 
 /**
  * Process-global registry of foreign token resolvers.
@@ -11,11 +19,27 @@ const glob = global as any;
  * loaded in the process.
  */
 export class ForeignTokenResolvers {
+  // Set by the first stack-scoped registration; the stack module passes it in
+  // so this module needn't import TerraformStack.
+  private static scopedLookup?: ScopedForeignTokenResolverLookup;
+
   /**
-   * Whether any resolver is registered.
+   * Whether any resolver may apply: a process-global one is registered, or a
+   * stack-scoped one has been registered in this process.
    */
   public static hasAny(): boolean {
-    return ForeignTokenResolvers.list().length > 0;
+    return (
+      ForeignTokenResolvers.scopedLookup !== undefined ||
+      ForeignTokenResolvers.list().length > 0
+    );
+  }
+
+  /**
+   * Makes `translate` also consult the resolvers that `lookup` returns for
+   * the resolve context's scope, before the process-global ones.
+   */
+  public static enableScoped(lookup: ScopedForeignTokenResolverLookup): void {
+    ForeignTokenResolvers.scopedLookup = lookup;
   }
 
   private static list(): IForeignTokenResolver[] {
@@ -41,17 +65,20 @@ export class ForeignTokenResolvers {
   }
 
   /**
-   * If a registered resolver claims `value`, returns the cdktn value it
-   * translates to; otherwise returns `value` itself (same reference).
+   * If a resolver scoped to the stack of `context.scope`, or else a
+   * process-global one, claims `value`, returns the cdktn value it translates
+   * to; otherwise returns `value` itself (same reference).
    */
   public static translate(value: any, context: IResolveContext): any {
-    const list = ForeignTokenResolvers.list();
-    if (list.length === 0) {
+    if (!ForeignTokenResolvers.hasAny()) {
       return value;
     }
-    for (const resolver of list) {
-      if (claims(resolver, value)) {
-        return resolver.resolve(value, context);
+    const scoped = ForeignTokenResolvers.scopedLookup?.(context.scope) ?? [];
+    for (const list of [scoped, ForeignTokenResolvers.list()]) {
+      for (const resolver of list) {
+        if (claims(resolver, value)) {
+          return resolver.resolve(value, context);
+        }
       }
     }
     return value;

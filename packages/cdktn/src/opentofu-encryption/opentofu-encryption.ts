@@ -223,8 +223,8 @@ export class OpenTofuEncryption extends Construct {
 
     this.stack = TerraformStack.of(this);
     if (
-      this.stack.node
-        .findAll()
+      this.stack
+        ._ownedConstructs()
         .some((c) => c !== this && OpenTofuEncryption.isOpenTofuEncryption(c))
     ) {
       throw multipleOpenTofuEncryptions(this.stack.node.path);
@@ -360,8 +360,8 @@ export class OpenTofuEncryption extends Construct {
     methods: OpenTofuEncryptionMethod[],
   ): string[] {
     const declared = new Set(
-      this.stack.node
-        .findAll()
+      this.stack
+        ._ownedConstructs()
         .filter(TerraformElement.isTerraformElement)
         .map(TerraformElement._address),
     );
@@ -398,8 +398,9 @@ export class OpenTofuEncryption extends Construct {
       target: OpenTofuEncryptionRemoteStateTarget,
     ) => {
       const written = metadataKeys(
-        producer.node.findAll().find(OpenTofuEncryption.isOpenTofuEncryption)
-          ?.state?.method,
+        producer
+          ._ownedConstructs()
+          .find(OpenTofuEncryption.isOpenTofuEncryption)?.state?.method,
       );
       if (!written?.length) return;
       const readers = [target.method, target.fallback]

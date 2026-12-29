@@ -210,6 +210,37 @@ describe("foreign token resolver", () => {
     });
   });
 
+  describe("registered on a stack", () => {
+    const synthIn = (scope: TerraformStack, value: any) => {
+      new TerraformOutput(scope, "scoped", { value });
+      return JSON.parse(Testing.synth(scope)).output.scoped.value;
+    };
+    beforeEach(() => Tokenization.unregisterForeignTokenResolver(fakeResolver));
+
+    test("translates values resolved in that stack", () => {
+      stack.registerForeignTokenResolver(fakeResolver);
+      expect(synthIn(stack, Fn.upper(foreign(1)))).toBe(
+        "${upper(test_resource.res.string_value)}",
+      );
+    });
+
+    test("leaves values in other stacks untouched", () => {
+      stack.registerForeignTokenResolver(fakeResolver);
+      expect(synthValue(foreign(1))).toBe("${Foreign[TOKEN.1]}");
+    });
+
+    test("is asked before a process-global resolver", () => {
+      const literal: IForeignTokenResolver = {
+        ...fakeResolver,
+        resolve: () => "from-stack",
+      };
+      stack.registerForeignTokenResolver(literal);
+      Tokenization.registerForeignTokenResolver(fakeResolver);
+      expect(synthIn(stack, foreign(1))).toBe("from-stack");
+      expect(synthValue(foreign(1))).toBe("${test_resource.res.string_value}");
+    });
+  });
+
   test("without a registered resolver foreign markers are plain text", () => {
     Tokenization.unregisterForeignTokenResolver(fakeResolver);
     expect(synthValue(foreign(1))).toBe("${Foreign[TOKEN.1]}");

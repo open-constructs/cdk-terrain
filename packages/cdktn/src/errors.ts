@@ -14,6 +14,41 @@ Learn more about the App: https://cdktn.io/docs/concepts/cdktn-architecture#app-
     `,
   );
 
+export const hostedStackInvalidHost = (stackPath: string, hostPath: string) =>
+  new Error(
+    `Cannot attach the TerraformStack at '${stackPath}' to the host at '${hostPath}': the host must be a construct that is a strict ancestor of the stack, must not be a TerraformStack, and must not be inside another TerraformStack.`,
+  );
+
+export const hostedStackAlreadyAttached = (
+  subject: string,
+  existingPath: string,
+) =>
+  new Error(
+    `${subject} already has a hosted TerraformStack attached ('${existingPath}'). A host holds exactly one TerraformStack and a TerraformStack can be attached to one host only.`,
+  );
+
+export const crossStackReferenceWithHostedStack = (
+  fromPath: string,
+  toPath: string,
+) =>
+  new Error(
+    `Cannot reference an element of the TerraformStack at '${fromPath}' from the TerraformStack at '${toPath}': cross-stack references are not supported for a stack that is hosted in a foreign construct tree (TerraformStack.attachToHost). Put both elements in the same hosted stack`,
+  );
+
+export const hostedSynthesisUnhostedStack = (stackPath: string) =>
+  new Error(
+    `Cannot synthesize the TerraformStack at '${stackPath}' with HostedSynthesis: it is not hosted. Call TerraformStack.attachToHost first, or synthesize it through a cdktn App.`,
+  );
+
+export const hostedStackIdCollision = (id: string, paths: string[]) =>
+  new Error(
+    `Cannot synthesize the hosted stacks together: the stacks at ${paths
+      .map((p) => `'${p}'`)
+      .join(
+        ", ",
+      )} share the stack id '${id}', which names their output directory. Give each hosted stack a unique id.`,
+  );
+
 export const constructsOutsideOfStacks = (paths: string[]) => {
   const bulletList = paths.map((p) => `  - ${p}`).join("\n");
   return new Error(
@@ -27,6 +62,12 @@ export const appValidationFailure = (errorList: string) =>
     `App-level validation failed with the following errors:\n  ${errorList}
 Validations allow for dynamic verification of your project.
 To skip validations, add 'skipValidation: true' to your App config.
+    `,
+  );
+
+export const prepareDidNotConverge = (stackPath: string, passes: number) =>
+  new Error(
+    `${stackPath ? `Stack '${stackPath}'` : "The app"} still created new elements after ${passes} passes over its elements. An element's toTerraform() (or something it resolves) creates elements that in turn create elements without end; make the creation idempotent (look up an existing child before creating one).
     `,
   );
 

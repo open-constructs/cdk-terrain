@@ -78,7 +78,7 @@ test("resource fqn", () => {
   );
 });
 
-test("fqn is stable", () => {
+test("fqn is stable and follows later overrides", () => {
   const app = Testing.app();
   const stack = new TerraformStack(app, "test");
 
@@ -86,8 +86,9 @@ test("fqn is stable", () => {
   const fqn = elementWithFQN.fqn;
   expect(elementWithFQN.fqn).toBe(fqn);
 
-  // May not override logical id after fqn has been requested
-  expect(() => elementWithFQN.overrideLogicalId("new-id")).toThrow();
+  // Overriding after fqn has been requested is allowed: fqn resolves lazily
+  expect(() => elementWithFQN.overrideLogicalId("new-id")).not.toThrow();
+  expect(elementWithFQN.fqn).toBe(fqn);
 
   const elementWithoutFQN = new TerraformElement(stack, "test2");
   // May not request fqn on element without element type
