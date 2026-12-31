@@ -12,11 +12,11 @@ const chalkColour = new chalk.Instance();
 const homedir = os.homedir();
 const terraformCredentialsFilePath = `${homedir}/.terraform.d/credentials.tfrc.json`;
 
-const nonIteractiveLoginWithNoTokenError = (invalid: boolean) =>
+const nonInteractiveLoginError = (hostname: string, invalid: boolean) =>
   Errors.Usage(
-    `You are trying to use terraform init in a non-interactive mode while ${
-      invalid ? "having an invalid token for" : "not being logged in to"
-    }  Terraform Cloud. This can also happen when running cdktn convert against a project not using Typescript, since we need to create a temporary cdktn project for an accurate translation. Please run 'cdktn login' to log in.`,
+    `You are trying to use ${hostname} remote state in a non-interactive environment but ${
+      invalid ? "your stored token is invalid" : "you are not logged in"
+    }. Run 'cdktn login' first.`,
   );
 
 export interface Hostname {
@@ -164,7 +164,7 @@ the following file for use by subsequent Terraform commands:
 
     // if we are not interactive, we need to abort
     if (nonInteractive) {
-      throw nonIteractiveLoginWithNoTokenError(Boolean(token));
+      throw nonInteractiveLoginError(this.tfeHostname, Boolean(token));
     }
     // we either have no token or not a valid one
     const shouldContinue = await this.askToContinue();

@@ -121,7 +121,8 @@ export async function runInit(argv: RunInitOptions) {
     // Enterprise) when they opt into a remote backend. Local state is the
     // default and needs no credentials.
     const terraformLogin = new TerraformLogin(terraformRemoteHostname);
-    token = await terraformLogin.askToLogin(argv.nonInteractive ?? false);
+    // CI and non-TTY sessions cannot answer the login prompts.
+    token = await terraformLogin.askToLogin(!interactive);
   }
   const isRemote = token !== "";
   if (!isRemote && !argv.silent) {
