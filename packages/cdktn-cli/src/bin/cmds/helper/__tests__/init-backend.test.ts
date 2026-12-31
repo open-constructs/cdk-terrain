@@ -36,7 +36,8 @@ jest.mock("../terraform-check", () => ({
   terraformCheck: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("@npmcli/ci-detect", () => () => false);
+let mockCiDetect: string | false = false;
+jest.mock("@npmcli/ci-detect", () => () => mockCiDetect);
 
 const mockInitLib = jest.fn();
 jest.mock("@cdktn/cli-core", () => ({
@@ -72,6 +73,7 @@ describe("init backend defaults", () => {
     });
 
   beforeEach(() => {
+    mockCiDetect = false;
     destination = fs.mkdtempSync(path.join(os.tmpdir(), "cdktn-init-backend-"));
     mockInitLib.mockReset().mockImplementation(async () => {
       fs.writeJsonSync(path.join(destination, "cdktf.json"), {
@@ -143,6 +145,14 @@ describe("init backend defaults", () => {
           }),
         }),
       );
+    });
+
+    it("treats CI as non-interactive when --cloud is used", async () => {
+      mockCiDetect = "GitHub Actions";
+
+      await run({ cloud: true, nonInteractive: undefined });
+
+      expect(mockAskToLogin).toHaveBeenCalledWith(true);
     });
   });
 });
